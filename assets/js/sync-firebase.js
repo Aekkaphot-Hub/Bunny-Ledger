@@ -80,11 +80,22 @@
       throw e;
     }
   };
+  const restamped = new Map();
   async function push() {
     let n = 0;
     for (const s of WRITE_STORES()) {
-      const dirty = A.db.dirty(s);
+      let dirty = A.db.dirty(s);
       if (!dirty.length) continue;
+      // รายการที่แก้ไว้ตอนออฟไลน์ (หรือนาฬิกาเครื่องอื่นเร็วกว่า) มีเวลาเก่ากว่าจุดที่เครื่องอื่นดึงไปแล้ว เครื่องอื่นจะไม่มีวันเห็น
+      // → ดึงลงมาก่อนแล้ว (ฉบับที่ใหม่กว่าชนะไปแล้ว) ที่เหลือจึงเลื่อนเวลาให้ใหม่กว่าจุดนั้น
+      const seen = READ_STORES().includes(s) ? getCursor()[s] || 0 : Date.now() - 60000; // พนักงานอ่านบางชุดไม่ได้ จึงไม่รู้จุดซิงก์
+      const behind = dirty.filter((x) => (x.updatedAt || 0) <= seen && restamped.get(`${s}|${x.id}`) !== x.updatedAt);
+      if (behind.length) {
+        const at = Math.max(Date.now(), seen + 1);
+        behind.forEach((x) => restamped.set(`${s}|${x.id}`, at)); // เลื่อนครั้งเดียว ถ้าส่งไม่ผ่านจะไม่วนเลื่อนซ้ำ
+        await A.db.putMany(s, behind.map((x) => ({ ...x, updatedAt: at })), { keepTime: true });
+        dirty = A.db.dirty(s);
+      }
       const docs = dirty.map(clean);
       n += await guard(s, async () => {
         let k = 0;
@@ -100,17 +111,19 @@
     }
     return n;
   }
+  // ฐานข้อมูลในเครื่องว่าง (เบราว์เซอร์ล้างข้อมูล / ถูกเชิญกลับเข้าร้าน) แต่จุดซิงก์ยังจำไว้ → ดึงใหม่ทั้งหมด
+  const since = (c, s) => (A.db.raw(s).length ? c[s] || 0 : 0);
   async function pull() {
     let n = 0;
     const c = getCursor();
-    for (const s of READ_STORES()) n += await guard(s, async () => applyRemote(s, await backend.pull(s, c[s] || 0)));
+    for (const s of READ_STORES()) n += await guard(s, async () => applyRemote(s, await backend.pull(s, since(c, s))));
     return n;
   }
   function listen() {
     unsubs.forEach((u) => u()); unsubs = [];
     const c = getCursor();
     READ_STORES().forEach((s) => {
-      unsubs.push(backend.listen(s, c[s] || 0, (docs) => {
+      unsubs.push(backend.listen(s, since(c, s), (docs) => {
         applyRemote(s, docs).then((n) => { if (n) setStatus({ state: 'ok', at: Date.now() }); }).catch((e) => console.error(e));
       }, (err) => { if (NEW_STORES.includes(s) && denied(err)) { blocked.add(s); return; } console.error(err); setStatus({ state: 'error', msg: err.message }); }));
     });
@@ -121,6 +134,7 @@
     if (busy) { again = true; return; }
     if (!navigator.onLine) { setStatus({ state: 'offline' }); return; }
     busy = true;
+    const mine = backend;
     setStatus({ state: 'busy' });
     try {
       const got = await pull();
@@ -129,6 +143,7 @@
       U.lsSet('bunny.sync.lastAt', Date.now());
       return { got, sent };
     } catch (e) {
+      if (backend !== mine) return undefined; // ออกจากระบบระหว่างซิงก์
       console.error(e);
       setStatus({ state: navigator.onLine ? 'error' : 'offline', msg: e.message });
       throw e;
@@ -144,7 +159,7 @@
     backend = b;
     setStatus({ state: 'busy' });
     try { await syncNow(); } catch (e) { /* status already set */ }
-    listen();
+    if (backend === b) listen();
   }
   function stop() {
     unsubs.forEach((u) => u()); unsubs = [];
@@ -284,11 +299,17 @@
     },
     async resetPassword(email) { if (!auth) throw new Error('ยังเชื่อมต่อ Firebase ไม่ได้'); try { auth.languageCode = 'th'; await auth.sendPasswordResetEmail(email); } catch (e) { throw new Error(thErr(e)); } },
     /* wipe: ล้างข้อมูลในเครื่องนี้ด้วย (ใช้กับเครื่องที่ใช้ร่วมกัน) — ข้อมูลบนคลาวด์ยังอยู่ */
-    async signOut({ wipe = false } = {}) {
-      if (wipe && pendingCount() > 0) { try { await syncNow(); } catch (e) { /* ignore */ } }
+    async signOut({ wipe = false, force = false } = {}) {
+      if (wipe && pendingCount() > 0) {
+        try { await syncNow(); } catch (e) { /* ignore */ }
+        // ยังส่งขึ้นคลาวด์ไม่ครบ → ห้ามล้าง (ข้อมูลส่วนนั้นมีอยู่แค่ในเครื่องนี้) เว้นแต่ผู้ใช้ยืนยัน
+        const n = pendingCount();
+        if (n > 0 && !force) { const e = new Error(`ยังมี ${U.num(n)} รายการที่ยังไม่ได้ส่งขึ้นคลาวด์ — ยังไม่ได้ล้างข้อมูล`); e.unsent = n; throw e; }
+      }
       if (auth) await auth.signOut();
       if (wipe) {
-        if (A.filestore && A.filestore.isOn()) A.filestore.pause(true);
+        // เลิกผูกกับไฟล์บนคอม — ไม่อย่างนั้นเปิดแอปครั้งหน้าจะโหลดข้อมูลกลับมา แล้วขึ้นบัญชีของคนถัดไปที่เข้าสู่ระบบบนเครื่องนี้
+        if (A.filestore) await A.filestore.forget();
         await A.db.wipeLocal();
         if (A.workspace) await A.workspace.wipeOtherLocal(); // ร้านอื่นๆ ที่เคยเปิดบนเครื่องนี้ด้วย
         A.sync.resetCursor();

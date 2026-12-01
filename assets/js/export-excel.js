@@ -127,9 +127,9 @@
         ['ยอดขาย', tot.sales], ['จำนวนออเดอร์', tot.orders], ['ค่าธรรมเนียมแพลตฟอร์ม', tot.fees], ['ยอดสุทธิหลังหักค่าธรรมเนียม', tot.net],
         ['เงินเข้า 1 — ของออเดอร์ที่ส่งช่วงนี้ (ไม่ว่าเงินเข้าวันไหน)', tot.paid1], ['เงินเข้า 2 — เงินที่เข้าช่วงนี้ของออเดอร์ที่ส่งช่วงอื่น', tot.paid2], ['เงินเข้าบัญชีรวมในช่วงนี้', tot.received], ['ยังรอเงินเข้า (ของยอดขายช่วงนี้)', tot.pending], ['ต้นทุนสินค้า', tot.cogs], ['รายจ่าย', tot.expenses], ['รายรับอื่นๆ', tot.otherIncome], [A.costing && A.costing.active() ? 'กำไร (หักต้นทุนสินค้าแล้ว)' : 'กำไรเบื้องต้น', tot.profit],
       ];
-      table(ws, 4, [{ h: 'รายการ', w: 34, t: 'text', v: (r) => r[0] }, { h: 'จำนวน', w: 18, t: 'money', v: (r) => (r[0] === 'จำนวนออเดอร์' ? r[1] : U.round2(r[1])), style: (r) => (r[0] === 'จำนวนออเดอร์' ? { numFmt: '#,##0' } : null) }], kv, { totals: false });
+      const kvT = table(ws, 4, [{ h: 'รายการ', w: 34, t: 'text', v: (r) => r[0] }, { h: 'จำนวน', w: 18, t: 'money', v: (r) => (r[0] === 'จำนวนออเดอร์' ? r[1] : U.round2(r[1])), style: (r) => (r[0] === 'จำนวนออเดอร์' ? { numFmt: '#,##0' } : null) }], kv, { totals: false });
       const pfRows = A.PF_KEYS.filter((k) => !platform || k === platform).map((k) => ({ k, ...S.range(from, to, { platform: k }) }));
-      table(ws, 16, [
+      const pfT = table(ws, kvT.lastRow + 2, [
         { h: 'แพลตฟอร์ม', w: 34, t: 'text', v: (r) => A.PLATFORMS[r.k].name },
         { h: 'ออเดอร์', w: 18, t: 'int', v: (r) => r.orders },
         { h: 'ยอดขาย', w: 16, t: 'money', v: (r) => U.round2(r.sales) },
@@ -145,7 +145,7 @@
         ['รายจ่ายแยกหมวด', await A.charts.donutImage(pies.expenses, { money: true, center: 'รายจ่าย' })],
       ];
       let col = 0;
-      const imgRow = 23;
+      const imgRow = pfT.lastRow + 2;
       imgs.forEach(([label, url]) => {
         if (!url) return;
         ws.getCell(imgRow, col + 1).value = label;

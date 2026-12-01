@@ -450,9 +450,10 @@
         rec._part.pay = U.round2(rec._part.pay + a.amount);
         rec._part.adj = U.round2((rec._part.adj || 0) + a.amount);
         if (a.amount > 0) rec._part.comp = U.round2((rec._part.comp || 0) + a.amount);
+        if (rec._compOnly) rec._compOnly.push({ ...a });
         rec.actualPayout = rec._part.pay;
       } else {
-        out.push({ platform, orderNo: a.order, payoutDate: a.date || undefined, actualPayout: a.amount, _compOnly: { ...a }, _part: { pay: a.amount, adj: a.amount, comp: a.amount > 0 ? a.amount : 0, gross: null, refund: 0, fees: null } });
+        out.push({ platform, orderNo: a.order, payoutDate: a.date || undefined, actualPayout: a.amount, _compOnly: [{ ...a }], _part: { pay: a.amount, adj: a.amount, comp: a.amount > 0 ? a.amount : 0, gross: null, refund: 0, fees: null } });
       }
       a.linked = true;
       linked.push(a);
@@ -476,22 +477,53 @@
      - ออเดอร์ที่ไฟล์อื่นนำเข้าด้วย → เก็บไว้ (ข้อมูลจากไฟล์อื่นยังอยู่)
      - เงินชดเชย / ยอดถอนเงินที่มาจากไฟล์นี้ → ลบ
      ไฟล์ที่นำเข้าก่อนมีระบบนี้ ไม่มีรหัสการนำเข้า → ลบได้แค่ประวัติ (ให้นำเข้าไฟล์เดิมซ้ำ 1 ครั้งแล้วลบใหม่) */
+  /* ข้อมูลชุดเดียวกันอาจมาจากหลายการนำเข้า (นำเข้าไฟล์เดิมซ้ำ) → จำทุกการนำเข้าไว้ใน imps
+     ลบไฟล์ซ้ำออกแล้ว ข้อมูลยังอยู่ตราบใดที่ยังมีการนำเข้าอื่นที่ให้ข้อมูลเดียวกัน */
+  const impsOf = (x) => (x && x.imps && x.imps.length ? x.imps : x && x.imp ? [x.imp] : []);
+  const tagImp = (prev, rec, impId, same) => {
+    const imps = same ? [...new Set([...impsOf(prev), impId])] : [impId];
+    const out = { ...rec, imp: impId };
+    if (imps.length > 1) out.imps = imps; else delete out.imps;
+    return out;
+  };
+  const untagImp = (x, ids, from = impsOf(x)) => {
+    const left = from.filter((i) => !ids.has(i));
+    const out = { ...x, imp: left[left.length - 1] };
+    if (left.length > 1) out.imps = left; else delete out.imps;
+    return out;
+  };
+  const samePart = (a, b) => {
+    const strip = ({ imp, imps, ...r }) => JSON.stringify(Object.keys(r).sort().filter((k) => r[k] != null).map((k) => [k, r[k]]));
+    return !!a && !!b && strip(a) === strip(b);
+  };
   I.undoPlan = (impIds) => {
     const ids = new Set([].concat(impIds));
+    // รุ่นก่อนจำที่มาไว้แค่การนำเข้าล่าสุด → ไฟล์เดียวกันที่นำเข้าไว้ก่อนและยังอยู่ ถือว่าให้ข้อมูลเดียวกัน
+    const twins = new Map();
+    const others = A.db.all('imports').filter((x) => !ids.has(x.id) && String(x.id || '').startsWith('imp_'));
+    ids.forEach((id) => {
+      const a = A.db.getRaw('imports', id);
+      if (a) twins.set(id, others.filter((b) => b.platform === a.platform && b.report === a.report && (a.fp && b.fp ? a.fp === b.fp : baseName(a.filename) === baseName(b.filename) && a.rows === b.rows)).map((b) => b.id));
+    });
+    const from = (x, files) => [...new Set([...impsOf(x).flatMap((i) => twins.get(i) || []).filter((i) => !files || files.includes(i)), ...impsOf(x)])];
+    const uses = (x) => impsOf(x).some((i) => ids.has(i));
+    const last = (x, files) => uses(x) && from(x, files).every((i) => ids.has(i)); // ไม่มีการนำเข้าอื่นให้ข้อมูลนี้แล้ว
     const del = [], upd = [];
     let parts = 0;
     A.db.all('orders').forEach((o) => {
       const files = o.files || [];
       const pp = o.payoutParts || {};
-      const gone = Object.keys(pp).filter((d) => pp[d] && ids.has(pp[d].imp));
+      const gone = Object.keys(pp).filter((d) => last(pp[d], files));
+      const shared = Object.keys(pp).filter((d) => uses(pp[d]) && !last(pp[d], files));
       const touched = files.some((f) => ids.has(f));
-      if (!touched && !gone.length) return;
+      if (!touched && !gone.length && !shared.length) return;
       parts += gone.length;
       const left = files.filter((f) => !ids.has(f));
       if (touched && !left.length && !o.manualPaid && !o.claim && !o.note) { del.push(o); return; }
       const keep = {};
-      Object.keys(pp).forEach((d) => { if (!gone.includes(d)) keep[d] = pp[d]; });
+      Object.keys(pp).forEach((d) => { if (!gone.includes(d)) keep[d] = shared.includes(d) ? untagImp(pp[d], ids, from(pp[d], files)) : pp[d]; });
       const next = { ...o, files: left };
+      if (shared.length && !gone.length) next.payoutParts = keep;
       if (gone.length) {
         if (Object.keys(keep).length) {
           const t = I.partTotals(keep);
@@ -506,17 +538,25 @@
       }
       upd.push(next);
     });
-    const other = A.db.all('otherIncome').filter((e) => ids.has(e.imp));
-    const deps = A.db.all('deposits').filter((d) => ids.has(d.imp));
+    const other = A.db.all('otherIncome').filter((x) => last(x));
+    const deps = A.db.all('deposits').filter((x) => last(x));
+    const otherKeep = A.db.all('otherIncome').filter((x) => uses(x) && !last(x)).map((x) => untagImp(x, ids, from(x)));
+    const depsKeep = A.db.all('deposits').filter((x) => uses(x) && !last(x)).map((x) => untagImp(x, ids, from(x)));
     const imports = A.db.all('imports').filter((x) => ids.has(x.id));
-    return { del, upd, parts, unpaid: upd.filter((o) => o.actualPayout == null && (A.db.get('orders', o.id) || {}).actualPayout != null).length, other, deps, imports, legacy: imports.filter((x) => !String(x.id || '').startsWith('imp_')) };
+    return { del, upd, parts, unpaid: upd.filter((o) => o.actualPayout == null && (A.db.get('orders', o.id) || {}).actualPayout != null).length, other, deps, otherKeep, depsKeep, imports, legacy: imports.filter((x) => !String(x.id || '').startsWith('imp_')) };
   };
-  I.undo = async (impIds) => {
+  /* บันทึก/ลบไฟล์ทีละไฟล์ตามลำดับ — ถ้าทำพร้อมกัน ไฟล์หลังจะคำนวณจากข้อมูลก่อนไฟล์แรกบันทึกเสร็จ แล้วเขียนทับกัน */
+  let chain = Promise.resolve();
+  const oneAtATime = (fn) => { const p = chain.then(fn, fn); chain = p.catch(() => {}); return p; };
+  I.undo = (impIds) => oneAtATime(() => undo(impIds));
+  const undo = async (impIds) => {
     const p = I.undoPlan(impIds);
     if (p.del.length) await A.db.putMany('orders', p.del.map((o) => ({ ...o, deleted: true })));
     if (p.upd.length) await A.db.putMany('orders', p.upd);
     if (p.other.length) await A.db.putMany('otherIncome', p.other.map((e) => ({ ...e, deleted: true })));
     if (p.deps.length) await A.db.putMany('deposits', p.deps.map((d) => ({ ...d, deleted: true })));
+    if (p.otherKeep.length) await A.db.putMany('otherIncome', p.otherKeep);
+    if (p.depsKeep.length) await A.db.putMany('deposits', p.depsKeep);
     if (p.imports.length) await A.db.putMany('imports', p.imports.map((x) => ({ ...x, deleted: true })));
     return p;
   };
@@ -528,6 +568,7 @@
       const part = r._part; delete r._part;
       let m = by.get(r.orderNo);
       if (!m) { m = { ...r, parts: {} }; delete m.payoutDate; by.set(r.orderNo, m); }
+      else if (m._compOnly) { if (r._compOnly) m._compOnly = [...m._compOnly, ...r._compOnly]; else delete m._compOnly; } // เงินชดเชยหลายรอบของออเดอร์เดียวกัน เก็บให้ครบทุกรอบ
       ['orderDate', 'payoutRef', 'shop'].forEach((k) => { if (m[k] == null && r[k] != null) m[k] = r[k]; });
       m.parts[r.payoutDate || 'x'] = part;
     });
@@ -565,7 +606,44 @@
   /* ---------- save to database (upsert by platform + order number) ---------- */
   I.makeId = (platform, orderNo) => `${platform}:${String(orderNo).replace(/\//g, '_')}`;
   const MANUAL = ['note', 'manualPaid', 'mismatchOk'];
-  I.commit = async (built, { platform, report, filename, fp }) => {
+  /* ไฟล์ออเดอร์ที่ส่งออกก่อนหน้า (เก่ากว่าข้อมูลในโปรแกรม) ต้องไม่ดึงสถานะถอยหลัง
+     เช่น เงินเข้าแล้ว → กำลังจัดส่ง หรือ ยกเลิกแล้ว → รอจัดส่ง */
+  const RANK = { pending_ship: 0, shipped: 1, delivered: 2, completed: 3 };
+  const goesBack = (cur, next) => {
+    if (!cur || !next || RANK[next] == null) return false;
+    return A.isVoid(cur) ? RANK[next] <= RANK.shipped : RANK[cur] > RANK[next];
+  };
+  /* นำเข้าไฟล์รายได้ก่อนไฟล์ออเดอร์: เงินชดเชยของออเดอร์ที่ตอนนั้นยังไม่มี ถูกพักไว้เป็นรายรับอื่นๆ
+     → พอออเดอร์เข้ามา ย้ายกลับเป็นเงินเข้าของออเดอร์นั้น ยอดจึงเท่ากันไม่ว่านำเข้าไฟล์ไหนก่อน */
+  const relink = async (platform, recs) => {
+    const have = new Set(recs.map((o) => o.orderNo));
+    const waiting = new Map();
+    A.db.all('otherIncome').filter((x) => x.auto && x.order && x.platform === platform && have.has(x.order)).forEach((x) => waiting.set(x.order, [...(waiting.get(x.order) || []), x]));
+    const ups = [], done = [];
+    waiting.forEach((list, orderNo) => {
+      const o = A.db.get('orders', I.makeId(platform, orderNo));
+      if (!o || (o.actualPayout != null && !o.payoutParts)) return; // เงินเข้าที่บันทึกเอง / ข้อมูลรุ่นเก่า ไม่แตะ
+      const parts = { ...(o.payoutParts || {}) }, fresh = {};
+      list.forEach((x) => {
+        if (parts[x.date]) return;
+        const f = fresh[x.date] || { pay: 0, adj: 0, comp: 0, gross: null, refund: 0, fees: null, imps: [] };
+        f.pay = U.round2(f.pay + x.amount); f.adj = f.pay; if (x.amount > 0) f.comp = U.round2(f.comp + x.amount);
+        f.imps = [...new Set([...f.imps, ...impsOf(x)])];
+        fresh[x.date] = f; done.push(x);
+      });
+      if (!Object.keys(fresh).length) return;
+      Object.entries(fresh).forEach(([d, f]) => { f.imp = f.imps[f.imps.length - 1]; if (f.imps.length < 2) delete f.imps; parts[d] = f; });
+      const t = I.partTotals(parts);
+      const next = { ...o, payoutParts: parts, actualPayout: t.actualPayout, payoutDate: t.payoutDate || o.payoutDate };
+      if (t.compGot != null) next.compGot = t.compGot;
+      next.files = [...new Set([...(o.files || []), ...Object.values(fresh).flatMap(impsOf)])];
+      ups.push(next);
+    });
+    if (ups.length) await A.db.putMany('orders', ups);
+    if (done.length) await A.db.putMany('otherIncome', done.map((x) => ({ ...x, deleted: true })));
+  };
+  I.commit = (built, opts) => oneAtATime(() => commit(built, opts));
+  const commit = async (built, { platform, report, filename, fp }) => {
     // ทุกอย่างที่ไฟล์นี้นำเข้า ติดรหัสการนำเข้าไว้ → ลบไฟล์นำเข้าทีหลังได้ (I.undo)
     const impId = 'imp_' + U.uid();
     const today = U.today();
@@ -576,14 +654,15 @@
       if (!r._compOnly) return true;
       const cur = A.db.getRaw('orders', I.makeId(platform, r.orderNo));
       if (cur && !cur.deleted) return true;
-      orphan.push(r._compOnly);
+      orphan.push(...[].concat(r._compOnly));
       return false;
     });
     const recs = records.map((r) => {
       const id = I.makeId(platform, r.orderNo);
       const cur = A.db.getRaw('orders', id);
       const alive = cur && !cur.deleted ? cur : null;
-      if (r._compOnly) r = { orderNo: r.orderNo, parts: r.parts }; // เงินชดเชยอย่างเดียว: ไม่แตะข้อมูลอื่นของออเดอร์
+      const compOnly = !!r._compOnly;
+      if (compOnly) r = { orderNo: r.orderNo, parts: r.parts }; // เงินชดเชยอย่างเดียว: ไม่แตะข้อมูลอื่นของออเดอร์
       const base = alive ? { ...alive } : { id, platform, orderNo: r.orderNo, createdAt: Date.now(), deleted: false };
       if (alive) updated++; else created++;
       const clean = {};
@@ -591,10 +670,11 @@
       let next;
       if (report === 'orders') {
         next = { ...base, ...clean, source: filename };
-        // อย่าย้อนสถานะที่ผู้ใช้กดเองว่า "ได้รับแล้ว" กลับไปเป็นกำลังส่ง
-        if (alive && alive.status === 'delivered' && clean.status === 'shipped') next.status = 'delivered';
+        if (alive && goesBack(alive.status, clean.status)) { next.status = alive.status; if (alive.statusRaw != null) next.statusRaw = alive.statusRaw; }
         // ยอดขายจากไฟล์รายได้ (ยอดที่แพลตฟอร์มสรุปจริง) แม่นกว่าไฟล์ออเดอร์ → ไม่เขียนทับ
         if (alive && alive.salesFromIncome) { next.grossSales = alive.grossSales; if (alive.refundAmount != null) next.refundAmount = alive.refundAmount; }
+        // ค่าธรรมเนียมที่ถูกหักจริงจากไฟล์รายได้ แม่นกว่าค่าประมาณในไฟล์ออเดอร์
+        if (alive && alive.platformFees != null && Object.values(alive.payoutParts || {}).some((p) => p && p.fees != null)) next.platformFees = alive.platformFees;
         if (alive && alive.returnedByIncome) next.status = 'returned';
         if (!next.status) next.status = 'pending_ship';
         if (!next.orderDate) next.orderDate = today;
@@ -603,7 +683,7 @@
         const legacy = alive && !alive.manualPaid && alive.actualPayout != null && !alive.payoutParts ? { [alive.payoutDate || 'x']: { pay: alive.actualPayout } } : {};
         const prev = alive && !alive.manualPaid && alive.payoutParts ? alive.payoutParts : legacy;
         const tagged = {};
-        Object.entries(r.parts || {}).forEach(([d, p]) => { tagged[d] = { ...p, imp: impId }; });
+        Object.entries(r.parts || {}).forEach(([d, p]) => { tagged[d] = tagImp(prev[d], p, impId, samePart(prev[d], p)); });
         const parts = { ...prev, ...tagged };
         const t = I.partTotals(parts);
         next = { ...base, payoutParts: parts, actualPayout: t.actualPayout, payoutDate: t.payoutDate || base.payoutDate || today, manualPaid: false };
@@ -617,7 +697,8 @@
         if (t.grossSales != null && t.salesStrong) { next.grossSales = t.grossSales; next.salesFromIncome = true; }
         else if (t.grossSales != null && base.grossSales == null) next.grossSales = t.grossSales; // Lazada ที่ยังไม่มีไฟล์ออเดอร์
         if (!next.orderDate) next.orderDate = clean.orderDate || next.payoutDate;
-        if (!next.status || next.status === 'pending_ship' || next.status === 'shipped') next.status = 'completed';
+        // เงินชดเชยอย่างเดียว ไม่ได้แปลว่าออเดอร์สำเร็จ → ไม่แตะสถานะ
+        if (!next.status || (!compOnly && (next.status === 'pending_ship' || next.status === 'shipped'))) next.status = 'completed';
         if (t.fullRefund && (t.salesStrong || base.grossSales == null)) { next.status = 'returned'; next.returnedByIncome = true; } // คืนเงินเต็มจำนวน ไม่นับเป็นยอดขาย
         else if (base.returnedByIncome) { next.status = 'completed'; next.returnedByIncome = false; }
         if (!next.source) next.source = filename;
@@ -633,16 +714,17 @@
     const stale = (built.linked || []).filter((a) => !orphanKeys.has(`${a.ref}|${a.date}`))
       .map((a) => A.db.get('otherIncome', `adj:${platform}:${a.ref}:${a.date || 'x'}`)).filter(Boolean);
     if (stale.length) await A.db.putMany('otherIncome', stale.map((x) => ({ ...x, deleted: true })));
-    const adj = (built.adjustments || []).concat(orphan).map((a) => ({
-      id: `adj:${platform}:${a.ref}:${a.date || 'x'}`, date: a.date || today, amount: a.amount, category: a.amount < 0 ? 'ปรับปรุงยอดจากแพลตฟอร์ม' : 'เงินชดเชยจากแพลตฟอร์ม', platform,
-      note: `${A.PLATFORMS[platform].name} • ${a.type} • ${a.ref}`, source: filename, imp: impId, auto: true, deleted: false,
-    }));
+    const adj = (built.adjustments || []).concat(orphan).map((a) => ({ a, id: `adj:${platform}:${a.ref}:${a.date || 'x'}` })).map(({ a, id }) => tagImp(A.db.get('otherIncome', id), {
+      id, date: a.date || today, amount: a.amount, category: a.amount < 0 ? 'ปรับปรุงยอดจากแพลตฟอร์ม' : 'เงินชดเชยจากแพลตฟอร์ม', platform,
+      note: `${A.PLATFORMS[platform].name} • ${a.type} • ${a.ref}`, source: filename, auto: true, deleted: false, ...(a.order ? { order: a.order, adjType: a.type } : {}),
+    }, impId, (A.db.get('otherIncome', id) || {}).amount === a.amount));
     if (adj.length) await A.db.putMany('otherIncome', adj);
+    await relink(platform, recs);
     // ยอดถอนเงินเข้าบัญชีธนาคาร (TikTok) → หน้า "เงินเข้าบัญชีธนาคาร" (เก็บสถานะที่ผู้ใช้ยืนยันไว้)
     const wds = (built.withdrawals || []).map((w) => {
       const id = `${platform}:${w.kind}:${w.ref}`;
-      const cur = A.db.get('deposits', id) || {};
-      return { ...cur, id, kind: w.kind, platform, ref: w.ref, date: w.date, amount: w.amount, status: w.status, source: filename, imp: impId };
+      const cur = A.db.getRaw('deposits', id) || {}; // เคยลบไปกับไฟล์ก็เอากลับมาพร้อมการยืนยันเดิม
+      return tagImp(cur.deleted ? null : cur, { ...cur, id, kind: w.kind, platform, ref: w.ref, date: w.date, amount: w.amount, status: w.status, source: filename, deleted: false }, impId, cur.amount === w.amount);
     });
     if (wds.length) await A.db.putMany('deposits', wds);
     await A.db.put('imports', { id: impId, at: Date.now(), filename, fp: fp || null, platform, report, rows: built.rowCount, orders: recs.length, items: built.itemCount, created, updated, skipped: built.skipped, adjustments: adj.length });

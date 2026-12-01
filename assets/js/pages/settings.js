@@ -86,9 +86,10 @@
         const n = await A.demo.remove(); ui.toast(`ลบข้อมูลตัวอย่าง ${n} รายการแล้ว`, 'ok'); A.rerender();
       });
       el.querySelector('#wipe').onclick = async () => {
-        if (!(await ui.confirm('ล้างข้อมูลทั้งหมดในเครื่องนี้?', 'ข้อมูลออเดอร์ รายจ่าย รายรับ และการตั้งค่าในเครื่องนี้จะหายทั้งหมด กู้คืนได้จากไฟล์สำรองหรือ Firebase เท่านั้น', 'ล้างข้อมูล', true))) return;
+        const unsent = A.sync && A.sync.isOn() ? A.sync.pending() : 0;
+        if (!(await ui.confirm('ล้างข้อมูลทั้งหมดในเครื่องนี้?', (unsent ? `<b>มี ${U.num(unsent)} รายการที่ยังไม่ได้ขึ้นคลาวด์ จะหายถาวร</b> — กดยกเลิกแล้วซิงก์ก่อน<br><br>` : '') + 'ข้อมูลออเดอร์ รายจ่าย รายรับ และการตั้งค่าในเครื่องนี้จะหายทั้งหมด กู้คืนได้จากไฟล์สำรองหรือ Firebase เท่านั้น', 'ล้างข้อมูล', true))) return;
         if (A.sync) A.sync.resetCursor();
-        if (A.filestore && A.filestore.isOn()) A.filestore.pause(true); // ไม่เขียนข้อมูลว่างทับไฟล์บนคอม
+        if (A.filestore) await A.filestore.forget(); // เลิกผูกกับไฟล์บนคอม (ไฟล์ยังอยู่) ไม่เขียนข้อมูลว่างทับ และไม่โหลดกลับมาเองครั้งหน้า
         await A.db.wipeLocal();
         if (A.sync && A.sync.isOn()) A.sync.syncNow().catch(() => {}); // เข้าสู่ระบบอยู่ → ดึงข้อมูลจากคลาวด์กลับมา
         ui.toast('ล้างข้อมูลในเครื่องแล้ว');

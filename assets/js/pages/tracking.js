@@ -40,7 +40,7 @@
     el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { state.tab = b.dataset.tab; draw(el); }; });
     el.querySelector('#pf').onchange = (e) => { state.pf = e.target.value; draw(el); };
     const q = el.querySelector('#q');
-    q.oninput = U.debounce(() => { state.q = q.value.trim().toLowerCase(); drawList(); }, 200);
+    q.oninput = U.debounce(() => { if (!q.isConnected) return; state.q = q.value.trim().toLowerCase(); drawList(); }, 200);
 
     function drawList() {
       const box = el.querySelector('#list');

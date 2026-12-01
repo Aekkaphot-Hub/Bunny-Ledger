@@ -108,7 +108,7 @@
     el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { state.tab = b.dataset.tab; draw(el); }; });
     el.querySelector('#pf').onchange = (e) => { state.pf = e.target.value; draw(el); };
     const qi = el.querySelector('#q');
-    qi.oninput = U.debounce(() => { state.q = qi.value; draw(el); const n = el.querySelector('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300);
+    qi.oninput = U.debounce(() => { if (!qi.isConnected) return; state.q = qi.value; draw(el); const n = el.querySelector('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300);
     el.querySelectorAll('[data-copy]').forEach((b) => { b.onclick = () => ui.copy(b.dataset.copy); });
     ui.bindRows(el.querySelector('.card.mt'), list, (x) => claimModal(el, x.o));
     el.querySelector('#add').onclick = () => {

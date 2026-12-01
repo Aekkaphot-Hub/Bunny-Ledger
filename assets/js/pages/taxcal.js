@@ -17,8 +17,8 @@
     const add = (e) => out.push({ ...e, done: done[e.id] || null });
     // จด VAT
     if (A.vat && !vat.registered) {
-      const th = A.vat.threshold(String(y0));
-      if (th.crossDate) add({ id: `vatreg-${y0}`, date: th.deadline, kind: 'vat', title: 'ยื่นจดทะเบียนภาษีมูลค่าเพิ่ม (ภ.พ.01)', desc: `รายรับเกิน ${U.money0(vat.threshold)} เมื่อ ${U.thDate(th.crossDate)} — ต้องจดภายใน 30 วัน`, href: '#/vat' });
+      const th = A.vat.mustRegister();
+      if (th) add({ id: `vatreg-${th.year}`, date: th.deadline, kind: 'vat', title: 'ยื่นจดทะเบียนภาษีมูลค่าเพิ่ม (ภ.พ.01)', desc: `รายรับเกิน ${U.money0(vat.threshold)} เมื่อ ${U.thDate(th.crossDate)} — ต้องจดภายใน 30 วัน`, href: '#/vat' });
     }
     // ภ.พ.30 รายเดือน (หลังจด VAT)
     if (vat.registered && A.vat) {

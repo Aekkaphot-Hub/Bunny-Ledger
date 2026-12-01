@@ -43,7 +43,7 @@
     const rows = [];
     const orphan = []; // เงินชดเชยของออเดอร์ที่ยังไม่มีในโปรแกรม (ตอนนำเข้าจะเก็บเป็นรายรับอื่นๆ)
     const recs = built.records.filter((r) => {
-      if (r._compOnly && !A.db.get('orders', I.makeId(platform, r.orderNo))) { orphan.push(r._compOnly); return false; }
+      if (r._compOnly && !A.db.get('orders', I.makeId(platform, r.orderNo))) { orphan.push(...[].concat(r._compOnly)); return false; }
       return true;
     });
     recs.forEach((r) => {
@@ -228,7 +228,7 @@
   function bind(el, r) {
     el.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { state.tab = b.dataset.tab; draw(el); }; });
     const q = el.querySelector('#v-q');
-    q.oninput = U.debounce(() => { state.q = q.value; const box = el.querySelector('#v-table'); box.innerHTML = table(filtered(r), r.report === 'income'); ui.bindRows(box, filtered(r), (x) => lines(r, x)); }, 200);
+    q.oninput = U.debounce(() => { if (!q.isConnected) return; state.q = q.value; const box = el.querySelector('#v-table'); box.innerHTML = table(filtered(r), r.report === 'income'); ui.bindRows(box, filtered(r), (x) => lines(r, x)); }, 200);
     ui.bindRows(el.querySelector('#v-table'), filtered(r), (x) => lines(r, x));
     el.querySelector('#v-pf').onchange = (e) => { state.platform = e.target.value; run(); draw(el); };
     el.querySelector('#v-rep').onchange = (e) => { state.report = e.target.value; state.mapping = I.autoMap(state.parsed.headers, state.report); run(); draw(el); };
@@ -237,7 +237,7 @@
     if (imp) imp.onclick = async () => {
       if (!(await ui.confirm('นำเข้าไฟล์นี้?', 'ข้อมูลออเดอร์และเงินเข้าจากไฟล์นี้จะถูกบันทึกทับของเดิม (นำเข้าซ้ำได้ ไม่นับซ้ำ) แล้วเทียบใหม่อีกครั้ง', 'นำเข้า'))) return;
       try {
-        const res = await I.commit(r.built, { platform: r.platform, report: r.report, filename: state.file.name });
+        const res = await I.commit(r.built, { platform: r.platform, report: r.report, filename: state.file.name, fp: state.parsed.fp });
         ui.toast(`นำเข้าแล้ว: ใหม่ ${U.num(res.created)} • อัปเดต ${U.num(res.updated)} ออเดอร์`, 'ok');
         run(); draw(el);
       } catch (e) { ui.toast('นำเข้าไม่สำเร็จ: ' + e.message, 'err'); }

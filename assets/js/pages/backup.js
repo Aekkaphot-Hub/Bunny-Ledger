@@ -84,7 +84,9 @@
       const f = e.target.files[0];
       if (!f) return;
       try {
-        const n = await A.db.importAll(JSON.parse(await f.text()));
+        const text = await f.text();
+        e.target.value = ''; // เลือกไฟล์เดิมซ้ำได้
+        const n = await A.db.importAll(JSON.parse(text));
         ui.toast(`กู้คืนแล้ว ${U.num(n)} รายการ`, 'ok');
         A.rerender();
       } catch (err) { ui.toast('กู้คืนไม่ได้: ' + err.message, 'err'); }

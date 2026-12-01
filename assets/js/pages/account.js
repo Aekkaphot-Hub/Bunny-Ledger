@@ -73,7 +73,12 @@
         };
         box.querySelector('#out-wipe').onclick = async () => {
           if (!(await ui.confirm('ออกจากระบบและล้างข้อมูลในเครื่องนี้?', 'ใช้กับเครื่องที่ใช้ร่วมกับคนอื่น — ข้อมูลบนคลาวด์ยังอยู่ครบ เข้าสู่ระบบใหม่เมื่อไรก็ดึงกลับมาได้', 'ออกจากระบบ + ล้าง', true))) return;
-          await S.signOut({ wipe: true }); ui.toast('ออกจากระบบและล้างข้อมูลในเครื่องแล้ว'); A.go('dashboard');
+          try { await S.signOut({ wipe: true }); } catch (e) {
+            if (!e.unsent) { ui.toast(e.message, 'err'); return; }
+            if (!(await ui.confirm(`ยังมี ${U.num(e.unsent)} รายการไม่ได้ขึ้นคลาวด์`, 'รายการเหล่านี้มีอยู่แค่ในเครื่องนี้ ถ้าล้างตอนนี้จะ<b>หายถาวร</b> — แนะนำให้กดยกเลิก ต่ออินเทอร์เน็ต แล้วกด "ซิงก์ตอนนี้" ก่อน', 'ล้างทิ้งเลย', true))) return;
+            await S.signOut({ wipe: true, force: true });
+          }
+          ui.toast('ออกจากระบบและล้างข้อมูลในเครื่องแล้ว'); A.go('dashboard');
         };
       }
       const clr = box.querySelector('#cfg-clear');

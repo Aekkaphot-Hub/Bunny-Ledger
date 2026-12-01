@@ -304,7 +304,7 @@
     body.querySelectorAll('[data-mf]').forEach((b) => { b.onclick = () => { state.mapFilter = b.dataset.mf; state.shown = 60; draw(el); }; });
     body.querySelector('#pf').onchange = (e) => { state.pf = e.target.value; draw(el); };
     const qi = body.querySelector('#q');
-    qi.oninput = U.debounce(() => { state.q = qi.value; state.shown = 60; draw(el); const n = el.querySelector('#q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350);
+    qi.oninput = U.debounce(() => { if (!qi.isConnected) return; state.q = qi.value; state.shown = 60; draw(el); const n = el.querySelector('#q'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 350);
     const more = body.querySelector('#more');
     if (more) more.onclick = () => { state.shown += 60; draw(el); };
     body.querySelectorAll('[data-whole]').forEach((s) => {

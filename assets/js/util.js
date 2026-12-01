@@ -60,7 +60,7 @@ window.App.pages = window.App.pages || {};
     if (typeof v === 'number') return isFinite(v) ? v : null;
     let s = String(v).trim();
     if (!s || s === '-' || s === '–') return null;
-    const neg = /^\(.*\)$/.test(s) || /^-/.test(s) || /-$/.test(s);
+    const neg = /^\(.*\)$/.test(s) || /^[^\d(]*-/.test(s) || /-$/.test(s); // รวม "THB -50" / "฿-50"
     s = s.replace(/[^0-9.]/g, '');
     if (!s) return null;
     const n = parseFloat(s);

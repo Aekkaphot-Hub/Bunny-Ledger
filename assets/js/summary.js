@@ -6,7 +6,7 @@
 
   S.GRAN = { day: 'รายวัน', week: 'รายสัปดาห์', month: 'รายเดือน' };
 
-  S.keyOf = (gran, d) => (gran === 'day' ? d : gran === 'week' ? U.weekStart(d) : U.monthStart(d));
+  S.keyOf = (gran, d) => (gran === 'range' ? 'all' : gran === 'day' ? d : gran === 'week' ? U.weekStart(d) : U.monthStart(d));
   S.periodOf = (gran, anchor) => {
     if (gran === 'day') return { key: anchor, from: anchor, to: anchor, label: U.thDate(anchor) };
     if (gran === 'week') {
@@ -18,6 +18,7 @@
   };
   S.shift = (gran, anchor, n) => (gran === 'day' ? U.addDays(anchor, n) : gran === 'week' ? U.addDays(anchor, 7 * n) : U.addMonths(anchor, n));
   S.periods = (gran, from, to) => {
+    if (gran === 'range') return [{ key: 'all', from, to, label: '' }]; // ทั้งช่วงเป็นก้อนเดียว
     const out = [];
     let a = S.periodOf(gran, from).from;
     let guard = 0;
@@ -90,7 +91,8 @@
     t.net = t.sales - t.fees; t.gross = t.net - t.cogs; t.profit = t.sales - t.fees - t.cogs + t.otherIncome - t.expenses;
     return t;
   };
-  S.range = (from, to, f = {}) => S.total(S.bucket('month', from, to, f));
+  // คิดทั้งช่วงเป็นก้อนเดียว — ถ้ารวมจากรายเดือน ออเดอร์ที่ส่งปลายเดือนแต่เงินเข้าต้นเดือนถัดไป (ในช่วงเดียวกัน) จะถูกนับทั้งเงินเข้า 1 และ 2
+  S.range = (from, to, f = {}) => S.total(S.bucket('range', from, to, f));
 
   /* items that belong to a date range (for detail lists) */
   S.items = (from, to, f = {}) => {

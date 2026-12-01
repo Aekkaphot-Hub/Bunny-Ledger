@@ -11,7 +11,18 @@
   const revenueOf = (b, cfg) => (b.sales || 0) + (cfg.countOtherIncome ? b.otherIncome || 0 : 0);
 
   /* ก. เกณฑ์ 1.8 ล้าน: รายรับสะสมทั้งปี วันที่เกิน กำหนดจด และคาดการณ์ */
+  let memo = {}; // หน้าหลัก เมนู และปฏิทินภาษีเรียกซ้ำบ่อย
+  A.db.on(() => { memo = {}; });
   T.threshold = (year = U.today().slice(0, 4)) => {
+    const key = `${year}|${U.today()}`;
+    return memo[key] || (memo[key] = calcThreshold(year));
+  };
+  /* ต้องจด VAT หรือยัง: ดูปีก่อนด้วย (เช่น เกินเกณฑ์ ธ.ค. → กำหนดจดอยู่ใน ม.ค. ปีถัดไป) คืน null ถ้ายังไม่เกิน */
+  T.mustRegister = () => {
+    const y = +U.today().slice(0, 4);
+    return [String(y - 1), String(y)].map((x) => T.threshold(x)).find((th) => th.crossDate) || null;
+  };
+  const calcThreshold = (year) => {
     const cfg = A.settings().vat;
     const from = `${year}-01-01`, to = `${year}-12-31`;
     const today = U.today();

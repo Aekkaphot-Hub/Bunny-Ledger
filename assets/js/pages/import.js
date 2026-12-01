@@ -141,7 +141,7 @@
         <div class="row mt-s">
           <button class="btn ghost sm" data-map="${it.id}">${A.icon('edit')} ปรับคอลัมน์</button>
           <span class="spacer"></span>
-          <button class="btn${dupped ? ' danger' : ''}" data-save="${it.id}" ${!recs.length || it.error ? 'disabled' : ''}>${A.icon('check')} ${dupped ? 'บันทึกซ้ำ' : 'บันทึก'} ${U.num(recs.length)} ออเดอร์${itemsNote(it.built && it.built.itemCount, recs.length)}</button>
+          <button class="btn${dupped ? ' danger' : ''}" data-save="${it.id}" ${!recs.length || it.error || it.saving ? 'disabled' : ''}>${A.icon('check')} ${dupped ? 'บันทึกซ้ำ' : 'บันทึก'} ${U.num(recs.length)} ออเดอร์${itemsNote(it.built && it.built.itemCount, recs.length)}</button>
         </div>
       </div>`;
     }).join('');
@@ -164,14 +164,15 @@
     box.querySelectorAll('[data-save]').forEach((b) => {
       b.onclick = async () => {
         const it = queue.find((x) => x.id === b.dataset.save);
-        b.disabled = true;
+        if (!it || it.saving) return;
+        it.saving = true; b.disabled = true;
         try {
           if (it.remember) await I.saveTemplate(it.parsed.headers, it.platform, it.report, it.mapping);
           const r = await I.commit(it.built, { platform: it.platform, report: it.report, filename: it.file.name, fp: it.parsed.fp });
           ui.toast(`นำเข้าแล้ว: ใหม่ ${U.num(r.created)} • อัปเดต ${U.num(r.updated)} ออเดอร์${r.items && r.items !== r.total ? ` (${U.num(r.items)} รายการสินค้า)` : ''}${r.adjustments ? ` • เงินชดเชย ${r.adjustments} รายการ` : ''}`, 'ok');
           queue = queue.filter((x) => x !== it);
           drawQueue(el); drawHistory(el);
-        } catch (e) { console.error(e); ui.toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); b.disabled = false; }
+        } catch (e) { console.error(e); ui.toast('บันทึกไม่สำเร็จ: ' + e.message, 'err'); it.saving = false; drawQueue(el); }
       };
     });
   }

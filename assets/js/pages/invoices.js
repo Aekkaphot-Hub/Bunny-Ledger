@@ -196,7 +196,7 @@
         ${list.length ? `<div class="row mt-s"><button class="btn ghost sm" id="print-all">${A.icon('download')} พิมพ์ทั้งหมดที่แสดง (${list.length})</button></div>` : ''}
       </div>`;
     const qi = body.querySelector('#q');
-    qi.oninput = U.debounce(() => { state.q = qi.value; draw(el); const n = el.querySelector('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300);
+    qi.oninput = U.debounce(() => { if (!qi.isConnected) return; state.q = qi.value; draw(el); const n = el.querySelector('#q'); n.focus(); n.setSelectionRange(n.value.length, n.value.length); }, 300);
     body.querySelectorAll('[data-print]').forEach((b) => { b.onclick = () => IV.print([A.db.get('invoices', b.dataset.print)]); });
     const pa = body.querySelector('#print-all'); if (pa) pa.onclick = () => IV.print(list);
     body.querySelectorAll('[data-void]').forEach((b) => {

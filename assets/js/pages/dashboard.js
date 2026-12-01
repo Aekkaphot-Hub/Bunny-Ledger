@@ -34,9 +34,9 @@
       const taxAl = fin && A.taxCal ? A.taxCal.alerts() : [];
       const h = (href) => (fin ? href : null);
       // เตือนเกณฑ์จด VAT 1.8 ล้าน (ถึง 80% / เกินแล้วแต่ยังไม่ได้ตั้งค่าว่าจด)
-      const vt = fin && A.vat && !st.vat.registered ? A.vat.threshold(t.slice(0, 4)) : null;
+      const vt = fin && A.vat && !st.vat.registered ? A.vat.mustRegister() || A.vat.threshold(t.slice(0, 4)) : null;
       const vatNotice = !vt || vt.level === 'ok' ? '' : vt.level === 'over'
-        ? `<div class="notice red">${A.icon('percent')}<div><b>รายรับปีนี้เกิน ${U.money0(st.vat.threshold)} แล้ว</b> (${U.thDate(vt.crossDate)}) — ต้องจด VAT ภายใน ${U.thDate(vt.deadline)} • <a href="#/vat">ดูรายละเอียด</a></div></div><div class="mt-s"></div>`
+        ? `<div class="notice red">${A.icon('percent')}<div><b>รายรับปี${vt.year === t.slice(0, 4) ? 'นี้' : ` ${+vt.year + 543} `}เกิน ${U.money0(st.vat.threshold)} แล้ว</b> (${U.thDate(vt.crossDate)}) — ต้องจด VAT ภายใน ${U.thDate(vt.deadline)} • <a href="#/vat">ดูรายละเอียด</a></div></div><div class="mt-s"></div>`
         : `<div class="notice warn">${A.icon('percent')}<div>รายรับปีนี้ถึง ${U.pct(vt.pct)} ของเกณฑ์จด VAT แล้ว${vt.projected ? ` — คาดว่าจะเกินประมาณ ${U.thMonth(vt.projected)}` : ''} • <a href="#/vat">ดูรายละเอียด</a></div></div><div class="mt-s"></div>`;
 
       el.innerHTML = `

@@ -22,7 +22,7 @@
       ${actions.length ? '<div class="modal-foot"></div>' : ''}
     </div>`;
     const close = () => { back.remove(); document.removeEventListener('keydown', onKey); };
-    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onKey = (e) => { if (e.key === 'Escape' && !e.defaultPrevented && root.lastElementChild === back) { e.preventDefault(); close(); } }; // ปิดเฉพาะหน้าต่างบนสุด
     document.addEventListener('keydown', onKey);
     back.addEventListener('mousedown', (e) => { if (e.target === back) close(); });
     back.querySelector('[data-x]').onclick = close;
@@ -44,6 +44,8 @@
     if (first) setTimeout(() => first.focus(), 30);
     return { root: back, close };
   };
+  /* ปิดหน้าต่างที่ค้างอยู่ เมื่อเปลี่ยนหน้า (เช่น กดปุ่มย้อนกลับของมือถือ) */
+  ui.closeModals = () => document.querySelectorAll('#modal-root .modal-back [data-x]').forEach((b) => b.click());
   ui.confirm = (title, msg, okLabel = 'ยืนยัน', danger = false) => new Promise((resolve) => {
     let done = false;
     const m = ui.modal({
@@ -129,7 +131,7 @@
       A.rerender();
       return false;
     } });
-    if (o.status === 'shipped' || o.status === 'pending_ship') actions.push({ label: `${A.icon('check')} ลูกค้าได้รับแล้ว`, cls: 'blue', onClick: async () => { await A.db.put('orders', { ...o, status: 'delivered', deliveredDate: o.deliveredDate || U.today() }); ui.toast('บันทึกว่าลูกค้าได้รับของแล้ว', 'ok'); A.rerender(); } });
+    if (o.status === 'shipped' || o.status === 'pending_ship') actions.push({ label: `${A.icon('check')} ลูกค้าได้รับแล้ว`, cls: 'blue', onClick: async () => { await A.db.put('orders', { ...(A.db.get('orders', o.id) || o), status: 'delivered', deliveredDate: o.deliveredDate || U.today() }); ui.toast('บันทึกว่าลูกค้าได้รับของแล้ว', 'ok'); A.rerender(); } });
     actions.push({ label: 'บันทึกโน้ต', onClick: async (_c, root) => { await A.db.put('orders', { ...A.db.get('orders', o.id), note: root.querySelector('[data-note]').value.trim() }); ui.toast('บันทึกแล้ว', 'ok'); A.rerender(); } });
     const m = ui.modal({ title: 'รายละเอียดออเดอร์', body, actions, wide: false });
     m.root.querySelectorAll('[data-copy]').forEach((b) => { b.onclick = () => ui.copy(b.dataset.copy); });
@@ -151,7 +153,7 @@
           const amt = parseFloat(root.querySelector('[data-amt]').value);
           const date = root.querySelector('[data-date]').value;
           if (isNaN(amt) || !date) { ui.toast('กรอกยอดเงินและวันที่ก่อนนะ', 'err'); return false; }
-          await A.db.put('orders', { ...o, actualPayout: amt, payoutDate: date, manualPaid: true });
+          await A.db.put('orders', { ...(A.db.get('orders', id) || o), actualPayout: amt, payoutDate: date, manualPaid: true });
           ui.toast('บันทึกเงินเข้าเรียบร้อย', 'ok');
           A.rerender();
         } },

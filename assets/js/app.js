@@ -2,6 +2,7 @@
 (function (A) {
   const U = A.U;
   let current = null;
+  let host = null; // กล่องของหน้าที่เปิดอยู่ — เปลี่ยนหน้าแล้วใช้กล่องใหม่ งานที่ค้างของหน้าเก่าจะวาดทับหน้าใหม่ไม่ได้
 
   function findItem(id) {
     for (const g of A.MENU) for (const it of g.items) if (it.id === id) return { g, it };
@@ -56,12 +57,14 @@
     document.title = `${meta ? meta.it.label.replace(/^\d\.\s*/, '') : ''} · Bunny Ledger`;
     A.charts.reset();
     const view = document.getElementById('view');
-    view.innerHTML = '';
+    if (!host || host.dataset.page !== page) { host = document.createElement('div'); host.dataset.page = page; }
+    host.innerHTML = '';
+    view.replaceChildren(host);
     try {
-      A.pages[page].render(view, new URLSearchParams(q || ''));
+      A.pages[page].render(host, new URLSearchParams(q || ''));
     } catch (e) {
       console.error(e);
-      view.innerHTML = `<div class="notice red">${A.icon('alert')}<div>เกิดข้อผิดพลาดในหน้านี้: ${U.esc(e.message)}</div></div>`;
+      host.innerHTML = `<div class="notice red">${A.icon('alert')}<div>เกิดข้อผิดพลาดในหน้านี้: ${U.esc(e.message)}</div></div>`;
     }
     A.renderSidebar();
   }
@@ -94,7 +97,7 @@
       return;
     }
     A.db.on((e) => { if (e.remote) softRefresh(); else A.renderSidebar(); });
-    window.addEventListener('hashchange', () => { closeDrawer(); route(); window.scrollTo(0, 0); });
+    window.addEventListener('hashchange', () => { closeDrawer(); A.ui.closeModals(); route(); window.scrollTo(0, 0); });
     setupChrome();
     route();
     setInterval(updateToday, 60000);

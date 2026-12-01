@@ -18,7 +18,11 @@
         STORES.forEach((s) => { if (!d.objectStoreNames.contains(s)) d.createObjectStore(s, { keyPath: 'id' }); });
         if (!d.objectStoreNames.contains(META)) d.createObjectStore(META);
       };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => {
+        // แท็บอื่นต้องการอัปเกรด/ลบฐานข้อมูล → ปล่อยให้ทำได้ แล้วโหลดแอปใหม่ (ไม่อย่างนั้นแท็บอื่นจะค้าง)
+        req.result.onversionchange = () => { req.result.close(); location.reload(); };
+        resolve(req.result);
+      };
       req.onerror = () => reject(req.error);
     });
   }
@@ -39,6 +43,17 @@
     });
   }
   function emit(e) { listeners.forEach((fn) => { try { fn(e); } catch (err) { console.error(err); } }); }
+
+  /* เปิดแอปหลายแท็บ/หน้าต่างพร้อมกัน: บอกแท็บอื่นว่าข้อมูลเปลี่ยน ไม่อย่างนั้นแท็บเก่าจะบันทึกของเก่าทับของใหม่ */
+  const tabs = typeof BroadcastChannel === 'function' ? new BroadcastChannel('bunny-ledger-db') : null;
+  const tell = (msg) => { try { if (tabs) tabs.postMessage({ db: DB_NAME, ...msg }); } catch (e) { console.warn('tabs', e); } };
+  if (tabs) tabs.onmessage = ({ data: m }) => {
+    if (!idb || !m || m.db !== DB_NAME) return;
+    if (m.wipe) { STORES.forEach((s) => cache[s] && cache[s].clear()); emit({ store: '*', remote: true }); return; }
+    if (!cache[m.store]) return;
+    m.recs.forEach((x) => { const cur = cache[m.store].get(x.id); if (!cur || (x.updatedAt || 0) >= (cur.updatedAt || 0)) cache[m.store].set(x.id, x); });
+    if (!m.quiet) emit({ store: m.store, remote: true, count: m.recs.length });
+  };
 
   const db = {
     STORES,
@@ -83,6 +98,7 @@
       });
       await write(s, (st) => out.forEach((x) => st.put(x)));
       out.forEach((x) => cache[s].set(x.id, x));
+      tell({ store: s, recs: out });
       emit({ store: s, remote: !!opts.remote, count: out.length });
       return out;
     },
@@ -104,10 +120,12 @@
       if (!recs.length) return;
       await write(s, (st) => recs.forEach((x) => st.put(x)));
       recs.forEach((x) => cache[s].set(x.id, x));
+      tell({ store: s, recs, quiet: true });
     },
     /* wipe this computer only (cloud copy untouched) */
     async wipeLocal() {
       for (const s of STORES) { await write(s, (st) => st.clear()); cache[s].clear(); }
+      tell({ wipe: true });
       emit({ store: '*', remote: false });
     },
     metaGet(key) {
@@ -131,8 +149,9 @@
       let n = 0;
       for (const s of STORES) {
         const recs = (json.data[s] || []).filter((r) => {
+          if (!r || !r.id) return false;
           const cur = cache[s].get(r.id);
-          return r && r.id && (!cur || (r.updatedAt || 0) > (cur.updatedAt || 0));
+          return (!cur || (r.updatedAt || 0) > (cur.updatedAt || 0));
         });
         await db.putMany(s, recs, { keepTime: true });
         n += recs.length;

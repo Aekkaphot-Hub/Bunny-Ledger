@@ -73,8 +73,8 @@
         </div>
       </div>`;
     el.querySelectorAll('[data-p]').forEach((b) => { b.onclick = () => { state.preset = b.dataset.p; draw(el); }; });
-    el.querySelector('#from').onchange = (e) => { state.preset = 'custom'; state.from = e.target.value; if (state.to < state.from) state.to = state.from; draw(el); };
-    el.querySelector('#to').onchange = (e) => { state.preset = 'custom'; state.to = e.target.value; if (state.to < state.from) state.from = state.to; draw(el); };
+    el.querySelector('#from').onchange = (e) => { if (!e.target.value) { draw(el); return; } state.preset = 'custom'; state.from = e.target.value; if (state.to < state.from) state.to = state.from; draw(el); };
+    el.querySelector('#to').onchange = (e) => { if (!e.target.value) { draw(el); return; } state.preset = 'custom'; state.to = e.target.value; if (state.to < state.from) state.from = state.to; draw(el); };
     el.querySelector('#pf').onchange = (e) => { state.pf = e.target.value; draw(el); };
     el.querySelectorAll('[data-sheet]').forEach((c) => { c.onchange = () => { state.sheets = [...el.querySelectorAll('[data-sheet]:checked')].map((x) => x.dataset.sheet); }; });
     el.querySelector('#go').onclick = async (e) => {
