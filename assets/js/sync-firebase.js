@@ -57,6 +57,10 @@
 
   const clean = (x) => { const { _dirty, ...rest } = x; return JSON.parse(JSON.stringify(rest)); };
 
+  /* สถานะออเดอร์เดินหน้าอย่างเดียว: เครื่องอื่น (ยังไม่อัปเดต) นำเข้าไฟล์ออเดอร์ที่ยังเขียนว่า "กำลังจัดส่ง"
+     ทับออเดอร์ที่กด "ได้รับแล้ว" ไว้ → ไม่ยอมให้ถอยกลับ เก็บสถานะที่ไปไกลกว่าแล้วส่งกลับขึ้นคลาวด์ */
+  const RANK = { pending_ship: 0, shipped: 1, delivered: 2, completed: 3 };
+  const goesBack = (cur, d) => !!cur && !cur.deleted && !d.deleted && RANK[cur.status] != null && RANK[d.status] != null && RANK[cur.status] > RANK[d.status];
   async function applyRemote(store, docs) {
     if (!docs.length) return 0;
     const fresh = docs.filter((d) => {
@@ -64,7 +68,17 @@
       const cur = A.db.getRaw(store, d.id);
       return !cur || (d.updatedAt || 0) > (cur.updatedAt || 0);
     });
-    if (fresh.length) await A.db.putMany(store, fresh, { remote: true });
+    const keep = [];
+    const take = store !== 'orders' ? fresh : fresh.filter((d) => {
+      const cur = A.db.getRaw(store, d.id);
+      if (!goesBack(cur, d)) return true;
+      const x = { ...d, status: cur.status, statusRaw: cur.statusRaw != null ? cur.statusRaw : null, updatedAt: Math.max(Date.now(), (d.updatedAt || 0) + 1) };
+      ['deliveredDate', 'completedDate'].forEach((k) => { if (cur[k] != null) x[k] = cur[k]; });
+      keep.push(x);
+      return false;
+    });
+    if (take.length) await A.db.putMany(store, take, { remote: true });
+    if (keep.length) await A.db.putMany(store, keep, { keepTime: true }); // แก้ในเครื่อง → ส่งกลับขึ้นคลาวด์รอบถัดไป
     const c = getCursor();
     c[store] = Math.max(c[store] || 0, ...docs.map((d) => d.updatedAt || 0));
     setCursor(c);

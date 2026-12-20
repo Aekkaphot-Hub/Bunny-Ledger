@@ -66,11 +66,27 @@
         + ui.table(cols, rows, { onRow: true, empty: state.tab === 'notReceived' ? '🎉 ไม่มีพัสดุตกค้าง' : 'ไม่มีรายการ' });
       ui.bindRows(box, rows, (x) => ui.orderModal(x.o.id));
       box.querySelectorAll('[data-copy]').forEach((b) => { b.onclick = () => ui.copy(b.dataset.copy); });
+      /* กดแล้วแถวต้องหายทันที — บันทึกไม่ผ่านต้องบอก (ไม่อย่างนั้นกดแล้วเหมือนไม่มีอะไรเกิดขึ้น) */
+      const move = (b, patch, msg) => async () => {
+        const tr = b.closest('tr');
+        b.disabled = true;
+        if (tr) tr.style.opacity = '0.35';
+        try {
+          const o = A.db.get('orders', b.dataset.recv || b.dataset.ship);
+          if (!o) throw new Error('ไม่พบออเดอร์นี้ (อาจถูกลบไปแล้ว)');
+          await A.db.put('orders', { ...o, ...patch(o) });
+          ui.toast(msg, 'ok');
+        } catch (e) {
+          console.error(e);
+          ui.toast(`บันทึกไม่สำเร็จ: ${e.message || e} — ลองปิดแล้วเปิดแอปใหม่`, 'err');
+        }
+        if (el.isConnected) draw(el);
+      };
       box.querySelectorAll('[data-recv]').forEach((b) => {
-        b.onclick = async () => { const o = A.db.get('orders', b.dataset.recv); await A.db.put('orders', { ...o, status: 'delivered', deliveredDate: U.today() }); ui.toast('บันทึกว่าลูกค้าได้รับแล้ว — ย้ายไปรอเงินเข้าที่ลูกหนี้แพลตฟอร์ม', 'ok'); draw(el); };
+        b.onclick = move(b, (o) => ({ status: 'delivered', deliveredDate: o.deliveredDate || U.today() }), 'บันทึกว่าลูกค้าได้รับแล้ว — ย้ายไปรอเงินเข้าที่ลูกหนี้แพลตฟอร์ม');
       });
       box.querySelectorAll('[data-ship]').forEach((b) => {
-        b.onclick = async () => { const o = A.db.get('orders', b.dataset.ship); await A.db.put('orders', { ...o, status: 'shipped', shipDate: o.shipDate || U.today() }); ui.toast('ย้ายไปกำลังจัดส่งแล้ว', 'ok'); draw(el); };
+        b.onclick = move(b, (o) => ({ status: 'shipped', shipDate: o.shipDate || U.today() }), 'ย้ายไปกำลังจัดส่งแล้ว');
       });
       box.querySelectorAll('[data-note]').forEach((b) => { b.onclick = () => ui.orderModal(b.dataset.note); });
     }

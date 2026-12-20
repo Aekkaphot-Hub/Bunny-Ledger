@@ -131,7 +131,14 @@
       A.rerender();
       return false;
     } });
-    if (o.status === 'shipped' || o.status === 'pending_ship') actions.push({ label: `${A.icon('check')} ลูกค้าได้รับแล้ว`, cls: 'blue', onClick: async () => { await A.db.put('orders', { ...(A.db.get('orders', o.id) || o), status: 'delivered', deliveredDate: o.deliveredDate || U.today() }); ui.toast('บันทึกว่าลูกค้าได้รับของแล้ว', 'ok'); A.rerender(); } });
+    if (o.status === 'shipped' || o.status === 'pending_ship') actions.push({ label: `${A.icon('check')} ลูกค้าได้รับแล้ว`, cls: 'blue', onClick: async () => {
+      try {
+        const cur = A.db.get('orders', o.id) || o;
+        await A.db.put('orders', { ...cur, status: 'delivered', deliveredDate: cur.deliveredDate || U.today() });
+        ui.toast('บันทึกว่าลูกค้าได้รับของแล้ว', 'ok');
+      } catch (e) { console.error(e); ui.toast(`บันทึกไม่สำเร็จ: ${e.message || e} — ลองปิดแล้วเปิดแอปใหม่`, 'err'); }
+      A.rerender();
+    } });
     actions.push({ label: 'บันทึกโน้ต', onClick: async (_c, root) => { await A.db.put('orders', { ...A.db.get('orders', o.id), note: root.querySelector('[data-note]').value.trim() }); ui.toast('บันทึกแล้ว', 'ok'); A.rerender(); } });
     const m = ui.modal({ title: 'รายละเอียดออเดอร์', body, actions, wide: false });
     m.root.querySelectorAll('[data-copy]').forEach((b) => { b.onclick = () => ui.copy(b.dataset.copy); });
