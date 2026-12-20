@@ -105,6 +105,10 @@
     return out.sort((a, b) => (b.o.payoutDate || '').localeCompare(a.o.payoutDate || ''));
   };
 
+  /* คืนสินค้า/ยกเลิกที่กด "เช็คแล้ว" — แค่ซ่อนจากรายการในหน้าติดตามออเดอร์ ไม่มีผลกับยอดใดๆ
+     เก็บสถานะตอนที่เช็ค: ถ้าภายหลังสถานะเปลี่ยน (ยกเลิก → คืนสินค้า) จะกลับมาให้เช็คใหม่ */
+  C.voidChecked = (o) => A.isVoid(o.status) && o.voidChecked === o.status;
+
   /* ติดตามออเดอร์ */
   C.tracking = (filter = {}) => {
     const st = A.settings();

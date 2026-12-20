@@ -139,6 +139,13 @@
       } catch (e) { console.error(e); ui.toast(`บันทึกไม่สำเร็จ: ${e.message || e} — ลองปิดแล้วเปิดแอปใหม่`, 'err'); }
       A.rerender();
     } });
+    // หน้าติดตามออเดอร์: คืนสินค้า/ยกเลิกที่ตรวจแล้ว → เอาออกจากรายการ (ไม่แตะเงินเข้า/ยอดขาย)
+    if (A.isVoid(o.status) && !C.voidChecked(o) && /^#\/tracking/.test(location.hash)) actions.push({ label: `${A.icon('check')} เช็คแล้ว เอาออกจากรายการ`, cls: 'blue', onClick: async (_c, root) => {
+      const cur = A.db.get('orders', o.id) || o;
+      await A.db.put('orders', { ...cur, note: root.querySelector('[data-note]').value.trim(), voidChecked: cur.status });
+      ui.toast('เช็คแล้ว — เอาออกจากรายการแล้ว ยอดไม่เปลี่ยน', 'ok');
+      A.rerender();
+    } });
     actions.push({ label: 'บันทึกโน้ต', onClick: async (_c, root) => { await A.db.put('orders', { ...A.db.get('orders', o.id), note: root.querySelector('[data-note]').value.trim() }); ui.toast('บันทึกแล้ว', 'ok'); A.rerender(); } });
     const m = ui.modal({ title: 'รายละเอียดออเดอร์', body, actions, wide: false });
     m.root.querySelectorAll('[data-copy]').forEach((b) => { b.onclick = () => ui.copy(b.dataset.copy); });

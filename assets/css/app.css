@@ -506,3 +506,7 @@ html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-siz
 .tbl .pick input { width: 18px; height: 18px; accent-color: var(--pink-deep); cursor: pointer; }
 .tbl tr.void-row td:not(.pick) { opacity: .55; }
 .pick-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+
+/* ปุ่มในตาราง (ได้รับแล้ว / เช็คแล้ว) ติดขอบขวาเสมอ ไม่ต้องเลื่อนหาเมื่อจอแคบ */
+.tbl td.act { position: sticky; right: 0; background: var(--card); box-shadow: -8px 0 10px -8px rgba(74,78,105,.18); }
+.tbl th.act { right: 0; z-index: 2; }
