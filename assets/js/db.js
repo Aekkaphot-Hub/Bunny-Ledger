@@ -2,9 +2,10 @@
    ทุกเรคคอร์ดมี updatedAt, deleted (soft delete), _dirty (รอซิงก์ขึ้นคลาวด์) */
 (function (A) {
   let DB_NAME = 'bunny-ledger'; // แต่ละร้านมีฐานข้อมูลของตัวเอง (ดู workspace.js)
-  const VERSION = 4;
+  const VERSION = 5;
   // products = ต้นทุนสินค้า (SKU) + การจับคู่ชื่อสินค้า • deposits = เงินเข้าบัญชีธนาคาร (ยอดถอน + การยืนยัน)
-  const STORES = ['orders', 'expenses', 'otherIncome', 'imports', 'settings', 'templates', 'products', 'deposits', 'invoices'];
+  // pageSales / pageFiles = ยอดขายเพจ (แยกขาดจากแพลตฟอร์ม ไม่รวมในยอดร้าน) ดู pagesales.js
+  const STORES = ['orders', 'expenses', 'otherIncome', 'imports', 'settings', 'templates', 'products', 'deposits', 'invoices', 'pageSales', 'pageFiles'];
   const META = 'meta'; // ค่าเฉพาะเครื่องนี้ (เช่น ไฟล์ที่เลือกให้บันทึก) — ไม่ซิงก์ ไม่ส่งออก
   let idb = null;
   const cache = {};

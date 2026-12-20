@@ -22,19 +22,21 @@
     const y = +U.today().slice(0, 4);
     return [String(y - 1), String(y)].map((x) => T.threshold(x)).find((th) => th.crossDate) || null;
   };
-  const calcThreshold = (year) => {
+  const calcThreshold = (year) => T.compute(year, S.bucket, revenueOf);
+  /* ใช้ร่วมกับหน้า "เช็คยอดเพจ" (ส่งตัวรวมยอดของเพจเข้ามาแทน) */
+  T.compute = (year, bucket, revenueOf) => {
     const cfg = A.settings().vat;
     const from = `${year}-01-01`, to = `${year}-12-31`;
     const today = U.today();
     let cum = 0;
-    const months = S.bucket('month', from, to).map((b) => {
+    const months = bucket('month', from, to).map((b) => {
       const revenue = revenueOf(b, cfg);
       cum += revenue;
       return { from: b.from, label: U.thMonth(b.from), sales: b.sales, other: b.otherIncome, revenue, cum };
     });
     // รายรับสะสมรายวัน → วันแรกที่สะสมเกินเกณฑ์
     let c = 0, crossIdx = -1;
-    const days = S.bucket('day', from, to).map((b, i) => {
+    const days = bucket('day', from, to).map((b, i) => {
       const revenue = revenueOf(b, cfg);
       c += revenue;
       if (crossIdx < 0 && U.round2(c) > cfg.threshold) crossIdx = i;
@@ -213,7 +215,7 @@
   }
 
   /* การ์ด "ยอดถึงเกณฑ์วันที่เท่าไหร่": ถึงแล้วบอกวันจริง / ยังไม่ถึงบอกวันที่คาดการณ์ */
-  function reachCard(th) {
+  function reachCard(th, { title = 'ยอดถึง', dayLink = (d) => `#/history?gran=day&d=${d}` } = {}) {
     const cfg = th.cfg;
     const amt = U.money0(cfg.threshold);
     const left = Math.max(0, cfg.threshold - th.total);
@@ -237,7 +239,7 @@
           ${ui.kpi({ label: 'สะสมเมื่อจบวัน', value: U.money(day.cum), foot: `เกินเกณฑ์ ${U.money(day.cum - cfg.threshold)}`, icon: 'percent', tone: 'pink' })}
         </div>
         <div class="mt-s reach-tbl">${ui.table([
-          { h: 'วันที่', v: (d) => `<a href="#/history?gran=day&d=${d.date}">${U.thDate(d.date)}</a>${d.date === th.crossDate ? ' <span class="badge b-red">ถึงเกณฑ์</span>' : ''}` },
+          { h: 'วันที่', v: (d) => `${dayLink ? `<a href="${dayLink(d.date)}">${U.thDate(d.date)}</a>` : U.thDate(d.date)}${d.date === th.crossDate ? ' <span class="badge b-red">ถึงเกณฑ์</span>' : ''}` },
           { h: 'รายรับวันนั้น', cls: 'num', v: (d) => U.money(d.revenue) },
           { h: 'สะสม', cls: 'num', v: (d) => `<b>${U.money(d.cum)}</b>` },
         ], near.slice(Math.max(0, at - 3), at + 4), { rowCls: (d) => (d.date === th.crossDate ? 'sel' : '') })}</div>`;
@@ -260,11 +262,13 @@
         </div>`;
     }
     return `<div class="card">
-      <div class="card-head"><h3>${A.icon('calendar')} ยอดถึง ${amt} วันที่เท่าไหร่</h3><span class="sub">นับตามวันที่ส่งสินค้า</span></div>
+      <div class="card-head"><h3>${A.icon('calendar')} ${title} ${amt} วันที่เท่าไหร่</h3><span class="sub">นับตามวันที่ส่งสินค้า</span></div>
       ${body}
       ${coverage}
     </div>`;
   }
+
+  T.reachCard = reachCard;
 
   function exportXl(th, mon) {
     const y = +state.year + 543;

@@ -64,6 +64,7 @@
       { id: 'history', icon: 'calendar', label: 'ย้อนหลัง & สรุปยอด', desc: 'ดูยอดรายวัน สัปดาห์ เดือน' },
       { id: 'import', icon: 'import', label: 'นำเข้าข้อมูล', desc: 'ลากไฟล์จาก Seller Center' },
       { id: 'shops', icon: 'store', label: 'ร้านค้าของฉัน', desc: 'ร้านและการเชื่อมต่อ' },
+      { id: 'pagesales', icon: 'chat', label: 'เช็คยอดเพจ', desc: 'ยอดขาย Facebook / LINE' },
     ] },
     { key: 'income', title: 'รายรับ', tone: 'blue', items: [
       { id: 'receivables', icon: 'moneybag', label: '1. ลูกหนี้แพลตฟอร์ม', desc: 'เงินที่ยังไม่โอนเข้า', badge: 'receivables' },

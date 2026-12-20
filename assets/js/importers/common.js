@@ -17,17 +17,18 @@
       if (how === 'text') fr.readAsText(file, enc || 'utf-8'); else fr.readAsArrayBuffer(file);
     });
   }
-  I.readFile = async (file) => {
+  I.readBook = async (file) => {
     if (!window.XLSX) throw new Error('ยังโหลดตัวอ่านไฟล์ Excel ไม่เสร็จ (ต้องต่ออินเทอร์เน็ตครั้งแรก)');
     const isCsv = /\.(csv|txt)$/i.test(file.name);
-    let wb;
     if (isCsv) {
       let text = await readAs(file, 'text', 'utf-8');
       if (text.includes('�')) text = await readAs(file, 'text', 'windows-874'); // ไฟล์ภาษาไทยแบบเก่า
-      wb = XLSX.read(text.replace(/^﻿/, ''), { type: 'string', raw: true });
-    } else {
-      wb = XLSX.read(await readAs(file, 'buffer'), { type: 'array', cellDates: true });
+      return XLSX.read(text.replace(/^﻿/, ''), { type: 'string', raw: true });
     }
+    return XLSX.read(await readAs(file, 'buffer'), { type: 'array', cellDates: true });
+  };
+  I.readFile = async (file) => {
+    const wb = await I.readBook(file);
     // เลือกชีตที่มีหัวตารางเข้าเค้าที่สุด
     let best = null;
     wb.SheetNames.forEach((name) => {
@@ -36,6 +37,7 @@
       const h = I.findHeader(rows);
       if (h && (!best || h.score > best.score)) best = { ...h, rows, sheet: name };
     });
+    if (!best && A.pageSales && A.pageSales.looksLike(wb)) throw new Error('ไฟล์นี้เป็นไฟล์ของเพจ — นำเข้าที่เมนู "เช็คยอดเพจ" แทน');
     if (!best) throw new Error('ไม่พบหัวตารางที่มีเลขคำสั่งซื้อในไฟล์นี้');
     I.stripPII(best);
     best.summary = I.platformSummary(wb, best.sheet);
