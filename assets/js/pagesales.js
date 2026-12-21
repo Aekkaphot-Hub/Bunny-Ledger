@@ -3,7 +3,10 @@
    - เก็บใน pageSales (พัสดุ) และ pageFiles (ไฟล์ที่นำเข้า) ไม่ปนกับ orders / imports → ไม่ไปรวมในยอดร้าน
    - ไฟล์ไม่มีวันที่ในแต่ละแถว → ใช้วันที่จากชื่อไฟล์ (แก้ได้ก่อนบันทึก)
    - COD = 0 คือลูกค้าโอนมาก่อนแล้ว ไฟล์ไม่บอกยอดโอน ยกเว้นร้านจดไว้ท้ายชื่อผู้รับ เช่น "(1ช#330)" = โอนแล้ว 330
-   - ชื่อ เบอร์โทร ที่อยู่ลูกค้า ไม่ถูกเก็บ เก็บเฉพาะรหัสสินค้าที่จดไว้ท้ายชื่อ */
+   - ชื่อ เบอร์โทร ที่อยู่ลูกค้า ไม่ถูกเก็บ เก็บเฉพาะรหัสสินค้าที่จดไว้ท้ายชื่อ
+   ไฟล์เงินเข้า ("Matching Tracking Number") = ยอด COD ที่โอนเข้าร้าน รายพัสดุ
+   - เก็บเป็นรายการในไฟล์นั้นเอง (pageFiles kind 'pay') แล้วจับคู่กับพัสดุตามเลขพัสดุตอนแสดงผล
+     → นำเข้าไฟล์เงินเข้าก่อนไฟล์พัสดุก็ได้ ลบไฟล์ก็แค่ลบไฟล์นั้น ไม่ต้องเพิ่มที่เก็บข้อมูลใน Firebase */
 (function (A) {
   const U = A.U, S = A.summary, I = A.importers;
   const P = {};
@@ -47,7 +50,9 @@
     return null;
   };
   const NEED = ['tracking', 'cod', 'charge'];
-  P.looksLike = (wb) => !!findTable(wb, COLS, NEED);
+  const PAY_COLS = { tracking: ['trackingno', 'trackingnumber', 'เลขพัสดุ'], amount: ['amount', 'ยอดเงิน'], page: ['facebookpage', 'page'] };
+  const PAY_SUM = { count: ['totalorder'], cod: ['codamount'], deduct: ['deduct'], total: ['totalamount'] };
+  P.looksLike = (wb) => !!(findTable(wb, COLS, NEED) || findTable(wb, PAY_COLS, ['tracking', 'amount']));
 
   /* รหัสสินค้าที่ร้านจดไว้ท้ายชื่อผู้รับ: "ชื่อ (1ชทว*)" หรือ "ชื่อ 1ถป" — คืนเฉพาะส่วนรหัส ไม่คืนชื่อ */
   P.codeOf = (consignee) => {
@@ -67,7 +72,11 @@
   P.readFile = async (file) => {
     const wb = await I.readBook(file);
     const t = findTable(wb, COLS, NEED);
-    if (!t) throw new Error('ไม่ใช่ไฟล์ของเพจ (ต้องมีคอลัมน์ Tracking No., COD Amount และ Total Charge)');
+    if (!t) {
+      const p = findTable(wb, PAY_COLS, ['tracking', 'amount']);
+      if (p) return readPay(file, wb, p);
+      throw new Error('ไม่ใช่ไฟล์ของเพจ (ไฟล์พัสดุต้องมี Tracking No., COD Amount, Total Charge • ไฟล์เงินเข้าต้องมี Tracking No. และ Amount)');
+    }
     const { rows, m } = t;
     const num = (r, k) => (m[k] == null ? 0 : U.round2(U.parseNumber(r[m[k]]) || 0));
     const txt = (r, k) => (m[k] == null ? '' : String(r[m[k]] == null ? '' : r[m[k]]).trim());
@@ -91,8 +100,30 @@
     const { date, stamp } = P.stampOf(file.name);
     const lines = recs.map((r) => JSON.stringify(r)).sort();
     const fp = (await I.fingerprint({ headers: [], headerIdx: -1, rows: lines })) || U.hash(lines.join('\n'));
-    return { recs, skipped, repeated, date, stamp, fp, fileId: 'pf_' + fp, name: P.cleanName(file.name), check: P.check(wb, recs) };
+    return { kind: 'parcels', recs, skipped, repeated, date, stamp, fp, fileId: 'pf_' + fp, name: P.cleanName(file.name), check: P.check(wb, recs) };
   };
+  /* ไฟล์เงินเข้า: เก็บแค่ เลขพัสดุ + ยอด (ไม่เก็บชื่อผู้รับ เลขบัญชีธนาคาร) */
+  async function readPay(file, wb, { rows, m }) {
+    const pays = [];
+    let skipped = 0;
+    rows.forEach((r) => {
+      const tracking = String(r[m.tracking] == null ? '' : r[m.tracking]).trim().toUpperCase();
+      const amount = U.parseNumber(r[m.amount]);
+      if (!/^[A-Z0-9-]{6,40}$/.test(tracking) || !/\d/.test(tracking) || amount == null) { if (r.some((c) => c !== '')) skipped++; return; }
+      pays.push([tracking, U.round2(amount)]);
+    });
+    const { date, stamp } = P.stampOf(file.name);
+    const lines = pays.map((x) => x.join('|')).sort();
+    const fp = (await I.fingerprint({ headers: ['pay'], headerIdx: -1, rows: lines })) || U.hash('pay' + lines.join('\n'));
+    const s = findTable(wb, PAY_SUM, ['count', 'cod', 'total']);
+    const sr = s && s.rows[0];
+    const get = (k) => (sr && s.m[k] != null ? U.parseNumber(sr[s.m[k]]) : null);
+    const sum = U.round2(U.sum(pays, (x) => x[1]));
+    const deduct = get('deduct') || 0;
+    const check = sr ? { list: [['จำนวนพัสดุ', get('count'), pays.length, 0], ['ยอด COD', get('cod'), sum, 0.011]].filter((x) => x[1] != null).map(([label, want, got, tol]) => ({ label, want, got, ok: Math.abs(want - got) <= tol })) } : null;
+    if (check) check.ok = check.list.every((x) => x.ok);
+    return { kind: 'pay', pays, skipped, date, stamp, fp, fileId: 'pf_' + fp, name: P.cleanName(file.name), check, sum, deduct, total: get('total') != null ? get('total') : U.round2(sum - deduct), recs: [] };
+  }
   /* เทียบผลรวมทุกแถวกับหน้า Summary ในไฟล์เดียวกัน (ปัดเศษทีละแถว ต่างได้ไม่กี่สตางค์) */
   P.check = (wb, recs) => {
     const t = findTable(wb, SUM_COLS, ['cod', 'charge', 'count']);
@@ -110,6 +141,12 @@
   P.exists = (recs) => recs.filter((r) => A.db.get('pageSales', idOf(r.tracking))).length;
   /* 1 เลขพัสดุ = 1 รายการเสมอ → นำเข้าซ้ำหรือไฟล์ซ้อนกันก็ไม่นับเพิ่ม และนำเข้าไฟล์ไหนก่อนได้ผลเท่ากัน */
   P.commit = async (parsed, date) => {
+    if (parsed.kind === 'pay') {
+      const old = A.db.get('pageFiles', parsed.fileId);
+      await A.db.put('pageFiles', { ...(old || {}), id: parsed.fileId, kind: 'pay', filename: parsed.name, date, stamp: parsed.stamp, rows: parsed.pays.length, pays: parsed.pays, sum: parsed.sum, deduct: parsed.deduct, total: parsed.total, at: Date.now(), deleted: false });
+      const have = parsed.pays.filter(([t]) => A.db.get('pageSales', idOf(t))).length;
+      return { created: 0, updated: 0, matched: have, unmatched: parsed.pays.length - have };
+    }
     let created = 0, updated = 0;
     const recs = parsed.recs.map((r) => {
       const id = idOf(r.tracking);
@@ -149,6 +186,33 @@
   };
 
   /* ---------- คำนวณ ---------- */
+  /* เงินเข้ารายพัสดุ จากทุกไฟล์เงินเข้า • ไฟล์ช่วงซ้อนกันที่มีพัสดุเดิมยอดเดิม นับครั้งเดียว (วันที่แรกสุด) */
+  let payMemo = null;
+  A.db.on(() => { payMemo = null; });
+  P.payIndex = () => {
+    if (payMemo) return payMemo;
+    const m = new Map();
+    A.db.all('pageFiles').filter((f) => f.kind === 'pay').sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.stamp || '').localeCompare(b.stamp || '')).forEach((f) => {
+      (f.pays || []).forEach(([t, amount]) => {
+        const list = m.get(t) || [];
+        if (!list.some((x) => x.amount === amount)) list.push({ date: f.date, amount, file: f.id, filename: f.filename });
+        m.set(t, list);
+      });
+    });
+    payMemo = m;
+    return m;
+  };
+  P.paysOf = (r) => P.payIndex().get(r.tracking) || [];
+  P.paidIn = (r) => U.round2(U.sum(P.paysOf(r), (x) => x.amount));
+  // in = เงิน COD เข้าครบ • diff = เข้าแต่ยอดไม่ตรง • wait = COD ยังไม่เข้า • direct = ลูกค้าโอนเข้าร้านเอง • none = ตีกลับ/ไม่มียอด
+  P.PAY = { in: ['เงินเข้าแล้ว', 'b-green'], diff: ['ยอดเข้าไม่ตรง', 'b-red'], wait: ['ยังไม่เข้า', 'b-butter'], direct: ['โอนตรงเข้าร้าน', 'b-grey'], none: ['–', 'b-grey'] };
+  P.payState = (r) => {
+    const got = P.paidIn(r);
+    if (got) return Math.abs(got - (r.void ? 0 : r.cod || 0)) < 0.01 ? 'in' : 'diff';
+    if (r.void) return 'none';
+    if (r.cod > 0) return 'wait';
+    return r.transfer != null ? 'direct' : 'none';
+  };
   P.KIND = { cod: ['COD', 'b-blue'], paid: ['โอนแล้ว', 'b-green'], unknown: ['ยังไม่ระบุยอดโอน', 'b-butter'], void: ['ตีกลับ / ยกเลิก', 'b-red'] };
   P.kind = (r) => (r.void ? 'void' : r.cod > 0 ? 'cod' : r.transfer != null ? 'paid' : 'unknown');
   P.sale = (r) => (r.void ? 0 : U.round2((r.cod || 0) + (r.transfer || 0)));
@@ -156,8 +220,12 @@
   P.courier = (r) => (/^TH\d/.test(r.tracking) ? 'Flash' : /^KEX|^KER/.test(r.tracking) ? 'KEX' : (r.tracking.match(/^[A-Z]+/) || [''])[0]);
   P.all = () => A.db.all('pageSales').sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.stamp || '').localeCompare(a.stamp || '') || a.tracking.localeCompare(b.tracking));
   P.totals = (rows) => {
-    const t = { count: rows.length, sales: 0, cod: 0, transfer: 0, charge: 0, freight: 0, codFee: 0, net: 0, unknown: 0, voided: 0 };
+    const t = { count: rows.length, sales: 0, cod: 0, transfer: 0, charge: 0, freight: 0, codFee: 0, net: 0, unknown: 0, voided: 0, codIn: 0, codWait: 0, waitCount: 0, diffCount: 0 };
     rows.forEach((r) => {
+      const ps = P.payState(r);
+      t.codIn += P.paidIn(r);
+      if (ps === 'wait') { t.codWait += r.cod; t.waitCount++; }
+      if (ps === 'diff') t.diffCount++;
       if (r.void) t.voided++; else { t.cod += r.cod || 0; t.transfer += r.transfer || 0; if (P.kind(r) === 'unknown') t.unknown++; }
       t.charge += r.charge || 0; t.freight += (r.freight || 0) + (r.area || 0) + (r.ins || 0); t.codFee += (r.codFee || 0) + (r.codVat || 0);
     });

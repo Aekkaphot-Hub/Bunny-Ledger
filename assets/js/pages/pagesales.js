@@ -1,8 +1,8 @@
 /* หน้า: เช็คยอดเพจ — ยอดขาย Facebook / LINE แยกขาดจากแพลตฟอร์ม (ข้อมูลและการคำนวณอยู่ใน pagesales.js) */
 (function (A) {
   const U = A.U, ui = A.ui, P = A.pageSales;
-  const TABS = [['list', 'รายการขาย'], ['sum', 'สรุปยอด'], ['vat', 'ยอดสะสม 1.8 ล้าน'], ['files', 'นำเข้าไฟล์']];
-  const state = { tab: null, month: null, from: '', to: '', page: '', kind: '', q: '', gran: 'day', year: U.today().slice(0, 4) };
+  const TABS = [['list', 'รายการขาย'], ['sum', 'สรุปยอด'], ['pay', 'เงินเข้า'], ['vat', 'ยอดสะสม 1.8 ล้าน'], ['files', 'นำเข้าไฟล์']];
+  const state = { tab: null, month: null, from: '', to: '', page: '', kind: '', pay: '', q: '', gran: 'day', year: U.today().slice(0, 4) };
   const picked = new Set(); // รายการที่ติ๊กไว้ (จำข้ามตัวกรอง)
   const pickedFiles = new Set();
   let queue = [];
@@ -15,6 +15,7 @@
     },
   };
 
+  const payBadge = (r) => { const s = P.payState(r); if (s === 'none') return '<span class="muted">–</span>'; const [l, c] = P.PAY[s]; const ps = P.paysOf(r); return `${ps.length ? `<b>${ps.map((p) => U.thDate(p.date)).join(', ')}</b> ` : ''}<span class="badge ${c}">${s === 'in' ? U.money(P.paidIn(r)) : s === 'diff' ? `${l} ${U.money(P.paidIn(r))}` : l}</span>`; };
   const kindBadge = (r) => { const [l, c] = P.KIND[P.kind(r)]; return `<span class="badge ${c}">${l}</span>`; };
   const inPeriod = (r) => (state.month === 'custom' ? (!state.from || r.date >= state.from) && (!state.to || r.date <= state.to) : !state.month || (r.date || '').startsWith(state.month));
   const periodLabel = () => (state.month === 'custom' ? `${state.from ? U.thDate(state.from) : 'เริ่มต้น'} – ${state.to ? U.thDate(state.to) : 'ล่าสุด'}` : state.month ? U.thMonth(state.month + '-01') : 'ทุกวันที่');
@@ -44,7 +45,7 @@
       </div>
       ${ranged && all.length ? `<div class="kpis" style="margin-bottom:18px">
         ${ui.kpi({ label: `ยอดขายเพจ (${periodLabel()})`, value: U.money(t.sales), foot: `${U.num(t.count)} พัสดุ${t.voided ? ` • ตีกลับ ${U.num(t.voided)}` : ''}`, icon: 'chat', tone: 'pink' })}
-        ${ui.kpi({ label: 'เก็บเงินปลายทาง (COD)', value: U.money(t.cod), icon: 'truck', tone: 'blue' })}
+        ${ui.kpi({ label: 'เก็บเงินปลายทาง (COD)', value: U.money(t.cod), foot: `เงินเข้าแล้ว ${U.money(t.codIn)}${t.waitCount ? ` • <a href="#" id="pg-wait" class="delta-down">ยังไม่เข้า ${U.money(t.codWait)} (${U.num(t.waitCount)})</a>` : ''}${t.diffCount ? ` • <span class="delta-down">ยอดไม่ตรง ${U.num(t.diffCount)}</span>` : ''}`, icon: 'truck', tone: 'blue' })}
         ${ui.kpi({ label: 'ลูกค้าโอน', value: U.money(t.transfer), foot: t.unknown ? `<a href="#" id="pg-unk" class="delta-down">อีก ${U.num(t.unknown)} รายการยังไม่ระบุยอดโอน</a>` : '', icon: 'wallet', tone: 'mint' })}
         ${ui.kpi({ label: 'ค่าส่ง + ค่าธรรมเนียม COD', value: U.money(t.charge), foot: `ค่าส่ง ${U.money(t.freight)} • COD ${U.money(t.codFee)}`, icon: 'tag', tone: 'butter' })}
         ${ui.kpi({ label: 'เหลือหลังหักค่าส่ง', value: U.money(t.net), icon: 'moneybag', tone: 'mint' })}
@@ -60,9 +61,12 @@
     on('#pg-to', (v) => { state.to = v; });
     on('#pg-page', (v) => { state.page = v; });
     const unk = el.querySelector('#pg-unk');
-    if (unk) unk.onclick = (e) => { e.preventDefault(); state.tab = 'list'; state.kind = 'unknown'; state.q = ''; draw(el); };
+    if (unk) unk.onclick = (e) => { e.preventDefault(); state.tab = 'list'; state.kind = 'unknown'; state.pay = ''; state.q = ''; draw(el); };
+    const wt = el.querySelector('#pg-wait');
+    if (wt) wt.onclick = (e) => { e.preventDefault(); state.tab = 'list'; state.kind = ''; state.pay = 'wait'; state.q = ''; draw(el); };
     const body = el.querySelector('#pg-body');
     if (tab === 'files') drawFiles(el, body);
+    else if (tab === 'pay') drawPay(el, body);
     else if (!all.length) {
       body.innerHTML = `<div class="card">${ui.empty('ยังไม่มียอดขายเพจ', 'นำเข้าไฟล์จากโปรแกรมจัดการเพจก่อน', '<button class="btn" id="pg-go">ไปนำเข้าไฟล์</button>')}</div>`;
       body.querySelector('#pg-go').onclick = () => { state.tab = 'files'; draw(el); };
@@ -76,6 +80,7 @@
     body.innerHTML = `<div class="card">
       <div class="row">
         <select class="input" id="pg-kind" aria-label="ประเภท"><option value="">ทุกประเภท</option>${Object.entries(P.KIND).map(([k, [l]]) => `<option value="${k}" ${state.kind === k ? 'selected' : ''}>${l} (${U.num(period.filter((r) => P.kind(r) === k).length)})</option>`).join('')}</select>
+        <select class="input" id="pg-pay" aria-label="เงินเข้า"><option value="">เงินเข้า: ทั้งหมด</option>${['in', 'wait', 'diff', 'direct'].map((k) => `<option value="${k}" ${state.pay === k ? 'selected' : ''}>${P.PAY[k][0]} (${U.num(period.filter((r) => P.payState(r) === k).length)})</option>`).join('')}</select>
         <input class="input" id="pg-q" placeholder="ค้นหาเลขพัสดุ / รหัสสินค้า / โน้ต" value="${U.esc(state.q)}" style="width:250px">
       </div>
       <div id="pg-bar" class="pick-bar mt-s"></div>
@@ -87,7 +92,7 @@
 
     function drawRows() {
       const q = state.q.toLowerCase();
-      rows = period.filter((r) => (!state.kind || P.kind(r) === state.kind) && (!q || [r.tracking, r.code, r.note, r.page].some((x) => String(x || '').toLowerCase().includes(q))));
+      rows = period.filter((r) => (!state.kind || P.kind(r) === state.kind) && (!state.pay || P.payState(r) === state.pay) && (!q || [r.tracking, r.code, r.note, r.page].some((x) => String(x || '').toLowerCase().includes(q))));
       list.innerHTML = ui.table([
         { h: '<input type="checkbox" id="pg-all" aria-label="เลือกทั้งหมด">', cls: 'pick', v: (r) => `<label><input type="checkbox" data-pick="${U.esc(r.id)}" aria-label="เลือก ${U.esc(r.tracking)}"></label>` },
         { h: 'วันที่', v: (r) => U.thDate(r.date) },
@@ -98,6 +103,7 @@
         { h: 'ยอดขาย', cls: 'num', v: (r) => (P.kind(r) === 'unknown' ? '<span class="muted">?</span>' : `<b>${U.money(P.sale(r))}</b>`) },
         { h: 'ค่าส่ง + COD', cls: 'num', v: (r) => U.money(r.charge) },
         { h: 'เหลือ', cls: 'num', v: (r) => (P.kind(r) === 'unknown' ? '<span class="muted">?</span>' : U.money(P.net(r))) },
+        { h: 'เงินเข้า', v: payBadge },
       ], rows, { onRow: true, empty: 'ไม่มีรายการตามตัวกรองนี้', rowCls: (r) => (r.void ? 'void-row' : '') });
       ui.bindRows(list, rows, (r) => editOne(r.id, refresh));
       // แตะช่องติ๊ก (ทั้งเซลล์) = เลือก ไม่ใช่เปิดรายละเอียด
@@ -129,6 +135,7 @@
       });
     }
     body.querySelector('#pg-kind').onchange = (e) => { state.kind = e.target.value; drawRows(); };
+    body.querySelector('#pg-pay').onchange = (e) => { state.pay = e.target.value; drawRows(); };
     const q = body.querySelector('#pg-q');
     q.oninput = U.debounce(() => { if (!q.isConnected) return; state.q = q.value.trim(); drawRows(); }, 200);
     drawRows();
@@ -147,6 +154,9 @@
     ['codFee', { h: 'ค่าธรรมเนียม COD (รวม VAT)', w: 18, t: 'money', v: (r) => U.round2((r.codFee || 0) + (r.codVat || 0)) }],
     ['charge', { h: 'รวมที่ถูกหัก', t: 'money', v: (r) => r.charge || 0 }],
     ['net', { h: 'เหลือหลังหักค่าส่ง', w: 18, t: 'money', v: (r) => (P.kind(r) === 'unknown' ? null : P.net(r)) }],
+    ['payDate', { h: 'วันที่เงินเข้า', w: 14, t: 'text', v: (r) => P.paysOf(r).map((p) => U.thDate(p.date)).join(', ') }],
+    ['payIn', { h: 'ยอดเงินเข้า', t: 'money', v: (r) => (P.paysOf(r).length ? P.paidIn(r) : null) }],
+    ['payState', { h: 'สถานะเงินเข้า', w: 16, t: 'text', v: (r) => (P.payState(r) === 'none' ? '' : P.PAY[P.payState(r)][0]) }],
     ['weight', { h: 'น้ำหนัก (กก.)', w: 12, t: 'text', v: (r) => r.weight }],
     ['courier', { h: 'ขนส่ง', w: 10, t: 'text', v: (r) => P.courier(r) }],
     ['note', { h: 'โน้ต', w: 28, t: 'text', v: (r) => r.note || '' }],
@@ -198,6 +208,7 @@
           ${line('ยอด COD', U.money(r.cod))}
           ${line('ค่าส่ง', U.money(r.freight) + (r.area ? ` <span class="small muted">+ พื้นที่พิเศษ ${U.money(r.area)}</span>` : '') + (r.ins ? ` <span class="small muted">+ ประกัน ${U.money(r.ins)}</span>` : ''))}
           ${line('ค่าธรรมเนียม COD', `${U.money((r.codFee || 0) + (r.codVat || 0))} <span class="small muted">รวม VAT</span>`)}
+          ${line('เงินเข้า', P.paysOf(r).length ? P.paysOf(r).map((p) => `${U.thDate(p.date)} <b>${U.money(p.amount)}</b> <span class="small muted">${U.esc(p.filename)}</span>`).join('<br>') + (P.payState(r) === 'diff' ? ` <span class="badge b-red">ไม่ตรงกับ COD ${U.money(r.cod)}</span>` : '') : payBadge(r))}
           ${line('รวมที่ถูกหัก', U.money(r.charge))}${line('น้ำหนัก', r.weight != null ? `${r.weight} กก.` : '–')}
           ${line('มาจากไฟล์', U.esc(files.join(', ') || '–'))}
         </dl>
@@ -306,6 +317,42 @@
     body.querySelector('#y-next').onclick = () => { state.year = String(+state.year + 1); drawVat(el, body); };
   }
 
+  /* ---------- เงินเข้า: แต่ละรอบที่โอน COD เข้าร้าน ---------- */
+  function drawPay(el, body) {
+    const files = A.db.all('pageFiles').filter((f) => f.kind === 'pay').sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.stamp || '').localeCompare(a.stamp || ''));
+    const have = new Set(A.db.all('pageSales').map((r) => r.tracking));
+    const rows = files.map((f) => { const ps = f.pays || []; const miss = ps.filter(([t]) => !have.has(t)); return { f, count: ps.length, miss, matched: ps.length - miss.length }; });
+    const missing = rows.flatMap((x) => x.miss.map(([t, a]) => ({ t, a, f: x.f })));
+    const wait = P.all().filter((r) => P.payState(r) === 'wait');
+    body.innerHTML = files.length ? `
+      <div class="card">
+        <div class="card-head"><h3>${A.icon('wallet')} รอบเงิน COD ที่โอนเข้าร้าน</h3><span class="sub">จากไฟล์เงินเข้าที่นำเข้า</span></div>
+        ${ui.table([
+          { h: 'วันที่เงินเข้า', v: (x) => `<b>${U.thDate(x.f.date)}</b>` },
+          { h: 'พัสดุ', cls: 'num', v: (x) => U.num(x.count) },
+          { h: 'ยอด COD', cls: 'num', v: (x) => U.money(x.f.sum) },
+          { h: 'หัก', cls: 'num', v: (x) => (x.f.deduct ? U.money(x.f.deduct) : '–') },
+          { h: 'โอนเข้าร้าน', cls: 'num', v: (x) => `<b>${U.money(x.f.total)}</b>` },
+          { h: 'จับคู่กับพัสดุ', v: (x) => (x.miss.length ? `<span class="badge b-butter">${U.num(x.matched)} / ${U.num(x.count)}</span>` : `<span class="badge b-green">ครบ ${U.num(x.count)}</span>`) },
+          { h: 'ไฟล์', cls: 'ell', v: (x) => `<span class="small muted">${U.esc(x.f.filename)}</span>` },
+        ], rows, { foot: [{ v: 'รวม' }, { cls: 'num', v: U.num(U.sum(rows, (x) => x.count)) }, { cls: 'num', v: U.money(U.sum(files, (f) => f.sum)) }, { cls: 'num', v: U.money(U.sum(files, (f) => f.deduct || 0)) }, { cls: 'num', v: U.money(U.sum(files, (f) => f.total)) }, { v: '' }, { v: '' }] })}
+      </div>
+      ${missing.length ? `<div class="card">
+        <div class="card-head"><h3>${A.icon('alert')} เงินเข้าแล้ว แต่ยังไม่มีพัสดุในโปรแกรม (${U.num(missing.length)})</h3></div>
+        <div class="notice warn" style="margin-bottom:10px">${A.icon('info')}<div>นำเข้าไฟล์พัสดุของเลขเหล่านี้ แล้วจะจับคู่ให้เอง</div></div>
+        ${ui.table([{ h: 'เลขพัสดุ', v: (x) => U.esc(x.t) }, { h: 'ยอดเงินเข้า', cls: 'num', v: (x) => U.money(x.a) }, { h: 'วันที่เงินเข้า', v: (x) => U.thDate(x.f.date) }], missing)}
+      </div>` : ''}
+      <div class="card">
+        <div class="card-head"><h3>${A.icon('clock')} COD ที่ยังไม่เข้า (${U.num(wait.length)})</h3><span class="sub">รวม ${U.money(U.sum(wait, (r) => r.cod))}</span></div>
+        ${ui.table([{ h: 'วันที่ส่ง', v: (r) => U.thDate(r.date) }, { h: 'อายุ', v: (r) => `<span class="badge ${U.diffDays(r.date, U.today()) > 14 ? 'b-red' : 'b-grey'}">${U.num(U.diffDays(r.date, U.today()))} วัน</span>` }, { h: 'เพจ', cls: 'ell', v: (r) => U.esc(r.page) }, { h: 'รหัสสินค้า', v: (r) => U.esc(r.code || '–') }, { h: 'เลขพัสดุ', v: (r) => U.esc(r.tracking) }, { h: 'ยอด COD', cls: 'num', v: (r) => U.money(r.cod) }], wait.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), { onRow: true, empty: '🎉 เงิน COD เข้าครบทุกรายการ' })}
+      </div>` : `<div class="card">${ui.empty('ยังไม่มีไฟล์เงินเข้า', 'นำเข้าไฟล์ "Matching Tracking Number" จากโปรแกรมจัดการเพจ ที่แท็บนำเข้าไฟล์', '<button class="btn" id="pg-go2">ไปนำเข้าไฟล์</button>')}</div>`;
+    const go = body.querySelector('#pg-go2');
+    if (go) go.onclick = () => { state.tab = 'files'; draw(el); };
+    const cards = body.querySelectorAll('.card');
+    const last = cards[cards.length - 1];
+    if (files.length) ui.bindRows(last, wait.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), (r) => editOne(r.id, () => draw(el)));
+  }
+
   /* ---------- นำเข้าไฟล์ ---------- */
   const canDelete = () => !A.workspace || A.workspace.can('finance');
   function dupOf(it) {
@@ -347,12 +394,14 @@
   function drawQueue(el) {
     const box = el.querySelector('#pg-queue');
     if (!box) return;
-    const ready = queue.filter((it) => it.parsed && it.parsed.recs.length && !it.saving && !dupOf(it));
+    const size = (p) => (p.kind === 'pay' ? p.pays.length : p.recs.length);
+    const ready = queue.filter((it) => it.parsed && size(it.parsed) && !it.saving && !dupOf(it));
     box.innerHTML = (ready.length > 1 ? `<div class="row" style="margin-bottom:12px"><span class="spacer"></span><button class="btn" id="pg-save-all">${A.icon('check')} บันทึกทุกไฟล์ที่ไม่ซ้ำ (${ready.length})</button></div>` : '') + queue.map((it) => {
       const x = `<button class="icon-btn" data-drop="${it.id}" title="เอาออก">${A.icon('x')}</button>`;
       if (it.error) return `<div class="card"><div class="card-head"><h3>${A.icon('file')} ${U.esc(it.name)}</h3>${x}</div><div class="notice red">${A.icon('alert')}<div>${U.esc(it.error)}</div></div></div>`;
       if (!it.parsed) return `<div class="card"><b>${U.esc(it.name)}</b> <span class="muted">กำลังอ่าน…</span></div>`;
       const p = it.parsed, dup = dupOf(it), old = P.exists(p.recs);
+      if (p.kind === 'pay') return payCard(it, p, dup, x);
       const t = P.totals(p.recs.map((r) => ({ ...r, transfer: r.fileTransfer })));
       const bad = p.check && p.check.list.filter((c) => !c.ok);
       return `<div class="card"${dup ? ' style="border:2px solid var(--red)"' : ''}>
@@ -381,21 +430,43 @@
     const sa = box.querySelector('#pg-save-all');
     if (sa) sa.onclick = () => save(el, ready);
   }
+  /* การ์ดไฟล์เงินเข้า (ยอด COD ที่โอนเข้าร้าน) */
+  function payCard(it, p, dup, x) {
+    const have = new Set(A.db.all('pageSales').map((r) => r.tracking));
+    const miss = p.pays.filter(([t]) => !have.has(t)).length;
+    const bad = p.check && p.check.list.filter((c) => !c.ok);
+    return `<div class="card"${dup ? ' style="border:2px solid var(--red)"' : ''}>
+      <div class="card-head"><h3>${A.icon('wallet')} ${U.esc(it.name)} <span class="badge b-green">ไฟล์เงินเข้า</span>${dup ? ' <span class="badge b-red">นำเข้าซ้ำ</span>' : ''}</h3>${x}</div>
+      ${dup ? `<div class="notice red" role="alert">${A.icon('alert')}<div><b style="font-size:16px">นำเข้าซ้ำ</b><br>${dup} • ถ้าบันทึกอีกครั้ง ยอดจะไม่นับเพิ่ม</div></div>` : ''}
+      <div class="row mt-s">
+        <div class="field"><label>วันที่เงินเข้า</label><input class="input" type="date" data-date="${it.id}" value="${U.esc(it.date || '')}"></div>
+        <div class="small"><b>${U.num(p.pays.length)}</b> พัสดุ • ยอด COD <b>${U.money(p.sum)}</b>${p.deduct ? ` • หัก <b>${U.money(p.deduct)}</b>` : ''} • โอนเข้าร้าน <b>${U.money(p.total)}</b>
+          ${miss ? `<br><span class="delta-down">${U.num(miss)} พัสดุยังไม่มีในโปรแกรม — นำเข้าไฟล์พัสดุของเลขเหล่านี้แล้วจะจับคู่ให้เอง</span>` : '<br>จับคู่กับพัสดุในโปรแกรมได้ครบ'}</div>
+      </div>
+      ${it.date ? '' : `<div class="notice warn mt-s">${A.icon('alert')}<div>ชื่อไฟล์ไม่มีวันที่ — เลือกวันที่เงินเข้าก่อนบันทึก</div></div>`}
+      ${p.skipped ? `<div class="notice warn mt-s">${A.icon('info')}<div>ข้าม ${U.num(p.skipped)} แถวที่ไม่มีเลขพัสดุหรือยอดเงิน</div></div>` : ''}
+      ${p.check ? (bad.length ? `<div class="notice red mt-s">${A.icon('alert')}<div>ยอดไม่ตรงกับหน้า Summary ในไฟล์: ${bad.map((c) => `${c.label} รวมได้ ${c.got} แต่ในไฟล์เขียน ${c.want}`).join(' • ')}</div></div>`
+        : `<div class="notice ok mt-s">${A.icon('check')}<div>ยอดรวมตรงกับหน้า Summary ในไฟล์ • ไม่เก็บชื่อผู้รับและเลขบัญชีธนาคาร</div></div>`) : ''}
+      <div class="row mt-s"><span class="spacer"></span><button class="btn${dup ? ' danger' : ''}" data-save="${it.id}" ${!p.pays.length || !it.date || it.saving ? 'disabled' : ''}>${A.icon('check')} ${dup ? 'บันทึกซ้ำ' : 'บันทึก'}เงินเข้า ${U.num(p.pays.length)} พัสดุ</button></div>
+    </div>`;
+  }
   async function save(el, items) {
     const list = items.filter((it) => it && it.parsed && !it.saving);
     if (list.some((it) => !it.date)) { ui.toast('เลือกวันที่ของไฟล์ก่อนบันทึก', 'err'); return; }
     list.forEach((it) => { it.saving = true; });
     drawQueue(el);
-    let created = 0, updated = 0, last = '';
+    let created = 0, updated = 0, last = '', pays = 0, missing = 0;
     try {
       for (const it of list) {
         const r = await P.commit(it.parsed, it.date);
-        created += r.created; updated += r.updated; if (it.date > last) last = it.date;
+        created += r.created; updated += r.updated;
+        if (it.parsed.kind === 'pay') { pays += r.matched + r.unmatched; missing += r.unmatched; } else if (it.date > last) last = it.date;
         queue = queue.filter((q) => q !== it);
       }
-      ui.toast(`นำเข้าแล้ว: ใหม่ ${U.num(created)} • อัปเดต ${U.num(updated)} รายการ`, 'ok');
-      state.month = last.slice(0, 7); state.page = ''; state.kind = ''; state.q = '';
-      state.tab = queue.length ? 'files' : 'list'; // ไฟล์หมดแล้ว → ไปดูรายการที่เพิ่งนำเข้า
+      ui.toast(`นำเข้าแล้ว: ${created + updated ? `พัสดุใหม่ ${U.num(created)} • อัปเดต ${U.num(updated)}` : ''}${created + updated && pays ? ' • ' : ''}${pays ? `เงินเข้า ${U.num(pays)} พัสดุ${missing ? ` (ยังไม่มีพัสดุ ${U.num(missing)})` : ''}` : ''}`, 'ok');
+      if (last) state.month = last.slice(0, 7);
+      state.page = ''; state.kind = ''; state.pay = ''; state.q = '';
+      state.tab = queue.length ? 'files' : last ? 'list' : 'pay'; // ไฟล์หมดแล้ว → ไปดูสิ่งที่เพิ่งนำเข้า
     } catch (e) { console.error(e); ui.toast('บันทึกไม่สำเร็จ: ' + (e.message || e), 'err'); list.forEach((it) => { it.saving = false; }); }
     if (el.isConnected) draw(el);
   }
@@ -407,8 +478,8 @@
     const del = canDelete();
     box.innerHTML = all.length ? `<div class="todo-list">${all.map((f) => `<label class="todo tone-blue" style="cursor:${del ? 'pointer' : 'default'}">
       ${del ? `<input type="checkbox" data-f="${U.esc(f.id)}" ${pickedFiles.has(f.id) ? 'checked' : ''} style="width:18px;height:18px;accent-color:var(--pink-deep);flex:none">` : ''}
-      <span class="t-ic">${A.icon('file')}</span>
-      <div class="t-main"><b title="${U.esc(f.filename)}">${U.esc(f.filename)}</b><small>วันที่ ${U.thDate(f.date)} • ${U.num(f.rows)} พัสดุ • นำเข้า ${U.thDateTime(f.at)}</small></div></label>`).join('')}</div>` : '<p class="muted small">ยังไม่เคยนำเข้าไฟล์ของเพจ</p>';
+      <span class="t-ic">${A.icon(f.kind === 'pay' ? 'wallet' : 'file')}</span>
+      <div class="t-main"><b title="${U.esc(f.filename)}">${U.esc(f.filename)}</b><small>${f.kind === 'pay' ? `เงินเข้า ${U.thDate(f.date)} • ${U.num(f.rows)} พัสดุ ${U.money(f.total)}` : `วันที่ส่ง ${U.thDate(f.date)} • ${U.num(f.rows)} พัสดุ`} • นำเข้า ${U.thDateTime(f.at)}</small></div></label>`).join('')}</div>` : '<p class="muted small">ยังไม่เคยนำเข้าไฟล์ของเพจ</p>';
     box.querySelectorAll('[data-f]').forEach((c) => { c.onchange = () => { if (c.checked) pickedFiles.add(c.dataset.f); else pickedFiles.delete(c.dataset.f); }; });
     const b = body.querySelector('#pg-del');
     if (b) b.onclick = () => deleteFiles();
@@ -419,9 +490,10 @@
     const user = A.sync && A.sync.user();
     if (!user || !user.email) { ui.toast('ต้องเข้าสู่ระบบก่อน จึงจะลบไฟล์ได้', 'err'); return; }
     const ids = [...pickedFiles], p = P.undoPlan(ids);
+    const payN = U.sum(ids.map((id) => A.db.get('pageFiles', id)).filter((f) => f && f.kind === 'pay'), (f) => f.rows);
     ui.modal({
       title: `ลบไฟล์เพจ ${ids.length} ไฟล์`,
-      body: `<div class="notice red">${A.icon('alert')}<div><b>ลบรายการขาย ${U.num(p.del.length)} รายการ</b> รวมยอดโอนและโน้ตที่ใส่เอง${p.keep.length ? ` • อีก ${U.num(p.keep.length)} รายการยังอยู่ เพราะมีในไฟล์อื่นด้วย` : ''}</div></div>
+      body: `<div class="notice red">${A.icon('alert')}<div>${p.del.length || !payN ? `<b>ลบรายการขาย ${U.num(p.del.length)} รายการ</b> รวมยอดโอนและโน้ตที่ใส่เอง` : ''}${payN ? `${p.del.length ? ' • ' : ''}<b>ลบยอดเงินเข้า ${U.num(payN)} พัสดุ</b> (พัสดุยังอยู่ กลับเป็นยังไม่เข้า)` : ''}${p.keep.length ? ` • อีก ${U.num(p.keep.length)} รายการยังอยู่ เพราะมีในไฟล์อื่นด้วย` : ''}</div></div>
         <div class="field mt"><label>รหัสผ่านของ <b>${U.esc(user.email)}</b> เพื่อยืนยันการลบ</label><input class="input" type="password" data-pw autocomplete="current-password"></div>
         <div class="auth-err hidden" data-err></div>`,
       actions: [{ label: 'ยกเลิก', cls: 'ghost' }, { label: `${A.icon('trash')} ยืนยันลบ`, cls: 'danger', onClick: async (_c, root) => {
