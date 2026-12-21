@@ -510,3 +510,5 @@ html, body { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; text-siz
 /* ปุ่มในตาราง (ได้รับแล้ว / เช็คแล้ว) ติดขอบขวาเสมอ ไม่ต้องเลื่อนหาเมื่อจอแคบ */
 .tbl td.act { position: sticky; right: 0; background: var(--card); box-shadow: -8px 0 10px -8px rgba(74,78,105,.18); }
 .tbl th.act { right: 0; z-index: 2; }
+.tbl td.cust { max-width: 260px; white-space: normal; }
+.tbl td.cust .small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35; }

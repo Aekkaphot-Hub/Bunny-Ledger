@@ -3,7 +3,7 @@
    - เก็บใน pageSales (พัสดุ) และ pageFiles (ไฟล์ที่นำเข้า) ไม่ปนกับ orders / imports → ไม่ไปรวมในยอดร้าน
    - ไฟล์ไม่มีวันที่ในแต่ละแถว → ใช้วันที่จากชื่อไฟล์ (แก้ได้ก่อนบันทึก)
    - COD = 0 คือลูกค้าโอนมาก่อนแล้ว ไฟล์ไม่บอกยอดโอน ยกเว้นร้านจดไว้ท้ายชื่อผู้รับ เช่น "(1ช#330)" = โอนแล้ว 330
-   - ชื่อ เบอร์โทร ที่อยู่ลูกค้า ไม่ถูกเก็บ เก็บเฉพาะรหัสสินค้าที่จดไว้ท้ายชื่อ
+   - เก็บชื่อและที่อยู่ลูกค้า (เจ้าของร้านขอไว้ใช้ส่งออก Excel) + รหัสสินค้าที่จดไว้ท้ายชื่อ • ไม่เก็บเบอร์โทร อีเมล
    ไฟล์เงินเข้า ("Matching Tracking Number") = ยอด COD ที่โอนเข้าร้าน รายพัสดุ
    - เก็บเป็นรายการในไฟล์นั้นเอง (pageFiles kind 'pay') แล้วจับคู่กับพัสดุตามเลขพัสดุตอนแสดงผล
      → นำเข้าไฟล์เงินเข้าก่อนไฟล์พัสดุก็ได้ ลบไฟล์ก็แค่ลบไฟล์นั้น ไม่ต้องเพิ่มที่เก็บข้อมูลใน Firebase */
@@ -18,6 +18,7 @@
     tracking: ['trackingno', 'trackingnumber', 'เลขพัสดุ', 'หมายเลขพัสดุ'],
     page: ['page', 'เพจ'],
     consignee: ['consignee', 'ชื่อผู้รับ', 'ผู้รับ'],
+    address: ['address', 'ที่อยู่'],
     itemType: ['itemtype'],
     weight: ['weight', 'น้ำหนัก'],
     cod: ['codamount', 'ยอดcod'],
@@ -60,6 +61,12 @@
     const m = s.match(/\(([^()]*)\)?\s*$/) || s.match(/([@#]?\d.*)$/);
     return m ? m[1].replace(/\s+/g, ' ').trim().slice(0, 60) : '';
   };
+  /* ชื่อผู้รับ = ส่วนหน้ารหัสสินค้า (ตัดรหัสท้ายชื่อและเบอร์โทรที่ติดมาออก) */
+  P.nameOf = (consignee) => {
+    const s = String(consignee || '').replace(/\s+/g, ' ').trim();
+    const m = s.match(/\(([^()]*)\)?\s*$/) || s.match(/([@#]?\d.*)$/);
+    return (m ? s.slice(0, m.index) : s).replace(/\d{7,}/g, '').trim().slice(0, 120);
+  };
   P.noteAmount = (code) => { const m = String(code || '').match(/#\s*(\d[\d,]*(?:\.\d+)?)/); return m ? U.parseNumber(m[1]) : null; };
   P.stampOf = (filename) => {
     const m = String(filename || '').match(/(\d{4})-(\d{2})-(\d{2})(?:-(\d{2})-(\d{2}))?/);
@@ -90,6 +97,7 @@
       const cod = num(r, 'cod');
       const rec = {
         tracking, page: txt(r, 'page') || 'ไม่ระบุ', code, cod,
+        name: P.nameOf(txt(r, 'consignee')), address: txt(r, 'address').replace(/\s+/g, ' ').slice(0, 400),
         fileTransfer: cod > 0 ? null : P.noteAmount(code),
         codFee: num(r, 'codFee'), codVat: num(r, 'codVat'), freight: num(r, 'freight'), area: num(r, 'area'), ins: num(r, 'ins'), charge: num(r, 'charge'),
         weight: m.weight == null ? null : U.parseNumber(r[m.weight]), itemType: txt(r, 'itemType'),
@@ -98,7 +106,8 @@
     });
     const recs = [...by.values()];
     const { date, stamp } = P.stampOf(file.name);
-    const lines = recs.map((r) => JSON.stringify(r)).sort();
+    // ลายนิ้วมือไม่รวมชื่อ/ที่อยู่ → ไฟล์ที่นำเข้าก่อนเก็บชื่อที่อยู่ ยังได้รหัสไฟล์เดิม (นำเข้าซ้ำแล้วเติมให้ ไม่นับเพิ่ม)
+    const lines = recs.map(({ name, address, ...r }) => JSON.stringify(r)).sort();
     const fp = (await I.fingerprint({ headers: [], headerIdx: -1, rows: lines })) || U.hash(lines.join('\n'));
     return { kind: 'parcels', recs, skipped, repeated, date, stamp, fp, fileId: 'pf_' + fp, name: P.cleanName(file.name), check: P.check(wb, recs) };
   };
@@ -161,6 +170,7 @@
       // ที่แก้เอง (วันที่ ยอดโอน โน้ต ตีกลับ) ไม่ถูกทับ • พัสดุที่อยู่หลายไฟล์ นับวันที่พบครั้งแรก
       if (!(cur && cur.dateManual)) next.date = alive && !same && alive.date < date ? alive.date : date;
       if (!(cur && cur.transferManual)) next.transfer = next.cod > 0 ? null : next.fileTransfer;
+      if (older) { if (!next.name && r.name) next.name = r.name; if (!next.address && r.address) next.address = r.address; }
       next.files = [...new Set([...files, parsed.fileId])];
       return next;
     });

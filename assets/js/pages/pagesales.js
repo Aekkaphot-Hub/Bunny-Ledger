@@ -92,12 +92,13 @@
 
     function drawRows() {
       const q = state.q.toLowerCase();
-      rows = period.filter((r) => (!state.kind || P.kind(r) === state.kind) && (!state.pay || P.payState(r) === state.pay) && (!q || [r.tracking, r.code, r.note, r.page].some((x) => String(x || '').toLowerCase().includes(q))));
+      rows = period.filter((r) => (!state.kind || P.kind(r) === state.kind) && (!state.pay || P.payState(r) === state.pay) && (!q || [r.tracking, r.code, r.note, r.page, r.name, r.address].some((x) => String(x || '').toLowerCase().includes(q))));
       list.innerHTML = ui.table([
         { h: '<input type="checkbox" id="pg-all" aria-label="เลือกทั้งหมด">', cls: 'pick', v: (r) => `<label><input type="checkbox" data-pick="${U.esc(r.id)}" aria-label="เลือก ${U.esc(r.tracking)}"></label>` },
         { h: 'วันที่', v: (r) => U.thDate(r.date) },
         { h: 'เพจ', cls: 'ell', v: (r) => U.esc(r.page) },
         { h: 'รหัสสินค้า', v: (r) => `<b>${U.esc(r.code || '–')}</b>${r.note ? `<div class="small muted">📝 ${U.esc(r.note)}</div>` : ''}` },
+        { h: 'ลูกค้า', cls: 'cust', v: (r) => (r.name || r.address ? `<b>${U.esc(r.name || '–')}</b><div class="small muted" title="${U.esc(r.address || '')}">${U.esc(r.address || '')}</div>` : '<span class="muted">–</span>') },
         { h: 'เลขพัสดุ', v: (r) => `${U.esc(r.tracking)}<div class="small muted">${U.esc(P.courier(r))}</div>` },
         { h: 'ประเภท', v: kindBadge },
         { h: 'ยอดขาย', cls: 'num', v: (r) => (P.kind(r) === 'unknown' ? '<span class="muted">?</span>' : `<b>${U.money(P.sale(r))}</b>`) },
@@ -146,6 +147,8 @@
     ['tracking', { h: 'เลขพัสดุ', w: 20, t: 'text', v: (r) => r.tracking }],
     ['page', { h: 'เพจ', w: 28, t: 'text', v: (r) => r.page }],
     ['code', { h: 'รหัสสินค้า', w: 18, t: 'text', v: (r) => r.code || '' }],
+    ['name', { h: 'ชื่อลูกค้า', w: 26, t: 'text', v: (r) => r.name || '' }],
+    ['address', { h: 'ที่อยู่ลูกค้า', w: 60, t: 'text', v: (r) => r.address || '' }],
     ['kind', { h: 'ประเภท', w: 18, t: 'text', v: (r) => P.KIND[P.kind(r)][0] }],
     ['cod', { h: 'COD', t: 'money', v: (r) => (r.void ? 0 : r.cod || 0) }],
     ['transfer', { h: 'โอน', t: 'money', v: (r) => (r.void ? 0 : r.transfer) }],
@@ -204,6 +207,7 @@
     ui.modal({
       title: `พัสดุ ${r.tracking}`,
       body: `<dl class="kv">
+          ${line('ลูกค้า', `<b>${U.esc(r.name || '–')}</b>${r.address ? `<div class="small">${U.esc(r.address)}</div>` : ''}`)}
           ${line('เพจ', U.esc(r.page))}${line('รหัสสินค้า', U.esc(r.code || '–'))}${line('ประเภท', kindBadge(r))}
           ${line('ยอด COD', U.money(r.cod))}
           ${line('ค่าส่ง', U.money(r.freight) + (r.area ? ` <span class="small muted">+ พื้นที่พิเศษ ${U.money(r.area)}</span>` : '') + (r.ins ? ` <span class="small muted">+ ประกัน ${U.money(r.ins)}</span>` : ''))}
@@ -420,7 +424,7 @@
         ${p.skipped || p.repeated ? `<div class="notice warn mt-s">${A.icon('info')}<div>${p.skipped ? `ข้าม ${U.num(p.skipped)} แถวที่ไม่มีเลขพัสดุ ` : ''}${p.repeated ? `เลขพัสดุซ้ำในไฟล์ ${U.num(p.repeated)} แถว (นับครั้งเดียว)` : ''}</div></div>` : ''}
         ${p.check && p.recs.length ? (bad.length
           ? `<div class="notice red mt-s">${A.icon('alert')}<div>ยอดไม่ตรงกับหน้า Summary ในไฟล์: ${bad.map((c) => `${c.label} รวมได้ ${U.num(c.got) === String(c.got) ? c.got : U.money(c.got)} แต่ในไฟล์เขียน ${c.want}`).join(' • ')}</div></div>`
-          : `<div class="notice ok mt-s">${A.icon('check')}<div>ยอดรวมตรงกับหน้า Summary ในไฟล์ • ตัดชื่อ เบอร์โทร ที่อยู่ลูกค้าทิ้งแล้ว เก็บแค่รหัสสินค้า</div></div>`) : ''}
+          : `<div class="notice ok mt-s">${A.icon('check')}<div>ยอดรวมตรงกับหน้า Summary ในไฟล์ • เก็บชื่อและที่อยู่ลูกค้าไว้ในโปรแกรม (ไม่เก็บเบอร์โทร)</div></div>`) : ''}
         <div class="mt-s">${ui.table([{ h: 'เพจ', cls: 'ell', v: (r) => U.esc(r.page) }, { h: 'รหัสสินค้า', v: (r) => U.esc(r.code || '–') }, { h: 'เลขพัสดุ', v: (r) => U.esc(r.tracking) }, { h: 'COD', cls: 'num', v: (r) => U.money(r.cod) }, { h: 'โอน', cls: 'num', v: (r) => U.money(r.fileTransfer) }, { h: 'ถูกหัก', cls: 'num', v: (r) => U.money(r.charge) }], p.recs.slice(0, 5))}</div>
         <div class="row mt-s"><span class="spacer"></span><button class="btn${dup ? ' danger' : ''}" data-save="${it.id}" ${!p.recs.length || !it.date || it.saving ? 'disabled' : ''}>${A.icon('check')} ${dup ? 'บันทึกซ้ำ' : 'บันทึก'} ${U.num(p.recs.length)} รายการ</button></div>
       </div>`;
