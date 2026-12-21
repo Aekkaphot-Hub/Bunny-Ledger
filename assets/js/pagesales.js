@@ -218,7 +218,8 @@
   P.kind = (r) => (r.void ? 'void' : r.cod > 0 ? 'cod' : r.transfer != null ? 'paid' : 'unknown');
   P.sale = (r) => (r.void ? 0 : U.round2((r.cod || 0) + (r.transfer || 0)));
   P.net = (r) => U.round2(P.sale(r) - (r.charge || 0)); // ตีกลับก็ยังเสียค่าส่ง
-  P.courier = (r) => (/^TH\d/.test(r.tracking) ? 'Flash' : /^KEX|^KER/.test(r.tracking) ? 'KEX' : (r.tracking.match(/^[A-Z]+/) || [''])[0]);
+  // ไปรษณีย์ไทย = เลขสากล 2 ตัวอักษร + 9 ตัวเลข + TH (เช่น EF123456789TH, WA123456789TH)
+  P.courier = (r) => (/^[A-Z]{2}\d{9}TH$/.test(r.tracking) ? 'ไปรษณีย์' : /^TH\d/.test(r.tracking) ? 'Flash' : /^KEX|^KER/.test(r.tracking) ? 'KEX' : (r.tracking.match(/^[A-Z]+/) || [''])[0]);
   P.all = () => A.db.all('pageSales').sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.stamp || '').localeCompare(a.stamp || '') || a.tracking.localeCompare(b.tracking));
   P.totals = (rows) => {
     const t = { count: rows.length, sales: 0, cod: 0, transfer: 0, charge: 0, freight: 0, codFee: 0, net: 0, unknown: 0, voided: 0, codIn: 0, codWait: 0, waitCount: 0, diffCount: 0 };
