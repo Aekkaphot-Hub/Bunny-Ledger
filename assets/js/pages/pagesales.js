@@ -325,8 +325,8 @@
   function drawPay(el, body) {
     const files = A.db.all('pageFiles').filter((f) => f.kind === 'pay').sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.stamp || '').localeCompare(a.stamp || ''));
     const have = new Set(A.db.all('pageSales').map((r) => r.tracking));
-    const rows = files.map((f) => { const ps = f.pays || []; const miss = ps.filter(([t]) => !have.has(t)); return { f, count: ps.length, miss, matched: ps.length - miss.length }; });
-    const missing = rows.flatMap((x) => x.miss.map(([t, a, page, code]) => ({ t, a, page, code, f: x.f })));
+    const rows = files.map((f) => { const ps = P.payRows(f); const miss = ps.filter((x) => !have.has(x.t)); return { f, count: ps.length, miss, matched: ps.length - miss.length }; });
+    const missing = rows.flatMap((x) => x.miss.map((y) => ({ t: y.t, a: y.a, page: y.p, code: y.c, f: x.f })));
     const old = missing.some((x) => x.page == null); // ไฟล์ที่นำเข้าก่อนมีช่องเพจ/รหัส
     const wait = P.all().filter((r) => P.payState(r) === 'wait');
     body.innerHTML = files.length ? `
@@ -439,7 +439,7 @@
   /* การ์ดไฟล์เงินเข้า (ยอด COD ที่โอนเข้าร้าน) */
   function payCard(it, p, dup, x) {
     const have = new Set(A.db.all('pageSales').map((r) => r.tracking));
-    const miss = p.pays.filter(([t]) => !have.has(t)).length;
+    const miss = p.pays.filter((x) => !have.has(x.t)).length;
     const bad = p.check && p.check.list.filter((c) => !c.ok);
     return `<div class="card"${dup ? ' style="border:2px solid var(--red)"' : ''}>
       <div class="card-head"><h3>${A.icon('wallet')} ${U.esc(it.name)} <span class="badge b-green">ไฟล์เงินเข้า</span>${dup ? ' <span class="badge b-red">นำเข้าซ้ำ</span>' : ''}</h3>${x}</div>

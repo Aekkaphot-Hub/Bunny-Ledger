@@ -104,6 +104,8 @@
     if (A.pwa) A.pwa.boot();
     if (A.filestore) A.filestore.boot();
     if (A.authGate) A.authGate.boot();
+    // ข้อมูลที่บันทึกด้วยรูปแบบที่ซิงก์ไม่ได้ → แปลงก่อนเริ่มซิงก์
+    if (A.pageSales) { try { await A.pageSales.fixPays(); } catch (e) { console.error(e); } }
     if (A.sync) {
       let lastEmail = null; // เข้า/ออกจากระบบ → แสดง/ซ่อนปุ่มเปลี่ยนร้านบนเมนู
       A.sync.onStatus((s) => { if ((s.email || '') !== lastEmail) { lastEmail = s.email || ''; A.renderSidebar(); } });

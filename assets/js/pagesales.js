@@ -111,7 +111,8 @@
     const fp = (await I.fingerprint({ headers: [], headerIdx: -1, rows: lines })) || U.hash(lines.join('\n'));
     return { kind: 'parcels', recs, skipped, repeated, date, stamp, fp, fileId: 'pf_' + fp, name: P.cleanName(file.name), check: P.check(wb, recs) };
   };
-  /* ไฟล์เงินเข้า: เก็บแค่ [เลขพัสดุ, ยอด, เพจ, รหัสสินค้าท้ายชื่อ] (ไม่เก็บชื่อผู้รับ เลขบัญชีธนาคาร) */
+  /* ไฟล์เงินเข้า: เก็บแค่ { t: เลขพัสดุ, a: ยอด, p: เพจ, c: รหัสสินค้าท้ายชื่อ } (ไม่เก็บชื่อผู้รับ เลขบัญชีธนาคาร)
+     ต้องเป็น object — Firestore ไม่รับ array ซ้อน array */
   async function readPay(file, wb, { rows, m }) {
     const pays = [];
     let skipped = 0;
@@ -120,15 +121,15 @@
       const amount = U.parseNumber(r[m.amount]);
       if (!/^[A-Z0-9-]{6,40}$/.test(tracking) || !/\d/.test(tracking) || amount == null) { if (r.some((c) => c !== '')) skipped++; return; }
       const cell = (k) => (m[k] == null || r[m[k]] == null ? '' : String(r[m[k]]).trim());
-      pays.push([tracking, U.round2(amount), cell('page'), P.codeOf(cell('consignee'))]);
+      pays.push({ t: tracking, a: U.round2(amount), p: cell('page'), c: P.codeOf(cell('consignee')) });
     });
     const { date, stamp } = P.stampOf(file.name);
-    const lines = pays.map((x) => x.slice(0, 2).join('|')).sort(); // ลายนิ้วมือจากเลขพัสดุ + ยอด → ไฟล์เดิมได้รหัสเดิมเสมอ
+    const lines = pays.map((x) => `${x.t}|${x.a}`).sort(); // ลายนิ้วมือจากเลขพัสดุ + ยอด → ไฟล์เดิมได้รหัสเดิมเสมอ
     const fp = (await I.fingerprint({ headers: ['pay'], headerIdx: -1, rows: lines })) || U.hash('pay' + lines.join('\n'));
     const s = findTable(wb, PAY_SUM, ['count', 'cod', 'total']);
     const sr = s && s.rows[0];
     const get = (k) => (sr && s.m[k] != null ? U.parseNumber(sr[s.m[k]]) : null);
-    const sum = U.round2(U.sum(pays, (x) => x[1]));
+    const sum = U.round2(U.sum(pays, (x) => x.a));
     const deduct = get('deduct') || 0;
     const check = sr ? { list: [['จำนวนพัสดุ', get('count'), pays.length, 0], ['ยอด COD', get('cod'), sum, 0.011]].filter((x) => x[1] != null).map(([label, want, got, tol]) => ({ label, want, got, ok: Math.abs(want - got) <= tol })) } : null;
     if (check) check.ok = check.list.every((x) => x.ok);
@@ -154,7 +155,7 @@
     if (parsed.kind === 'pay') {
       const old = A.db.get('pageFiles', parsed.fileId);
       await A.db.put('pageFiles', { ...(old || {}), id: parsed.fileId, kind: 'pay', filename: parsed.name, date, stamp: parsed.stamp, rows: parsed.pays.length, pays: parsed.pays, sum: parsed.sum, deduct: parsed.deduct, total: parsed.total, at: Date.now(), deleted: false });
-      const have = parsed.pays.filter(([t]) => A.db.get('pageSales', idOf(t))).length;
+      const have = parsed.pays.filter((x) => A.db.get('pageSales', idOf(x.t))).length;
       return { created: 0, updated: 0, matched: have, unmatched: parsed.pays.length - have };
     }
     let created = 0, updated = 0;
@@ -196,6 +197,15 @@
     return p;
   };
 
+  /* รายการในไฟล์เงินเข้า — รุ่นแรกเก็บเป็น [เลขพัสดุ, ยอด, เพจ, รหัส] (ซิงก์ขึ้น Firestore ไม่ได้) อ่านได้ทั้งสองแบบ */
+  P.payRows = (f) => (f.pays || []).map((x) => (Array.isArray(x) ? { t: x[0], a: x[1], p: x[2], c: x[3] } : x));
+  /* แปลงไฟล์เงินเข้าที่บันทึกแบบเก่าในเครื่อง ก่อนเริ่มซิงก์ (เรียกจาก app.js ตอนเปิดแอป) */
+  P.fixPays = async () => {
+    const bad = A.db.raw('pageFiles').filter((f) => Array.isArray(f.pays) && f.pays.some(Array.isArray));
+    if (bad.length) await A.db.putMany('pageFiles', bad.map((f) => ({ ...f, pays: P.payRows(f) })));
+    return bad.length;
+  };
+
   /* ---------- คำนวณ ---------- */
   /* เงินเข้ารายพัสดุ จากทุกไฟล์เงินเข้า • ไฟล์ช่วงซ้อนกันที่มีพัสดุเดิมยอดเดิม นับครั้งเดียว (วันที่แรกสุด) */
   let payMemo = null;
@@ -204,7 +214,7 @@
     if (payMemo) return payMemo;
     const m = new Map();
     A.db.all('pageFiles').filter((f) => f.kind === 'pay').sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.stamp || '').localeCompare(b.stamp || '')).forEach((f) => {
-      (f.pays || []).forEach(([t, amount]) => {
+      P.payRows(f).forEach(({ t, a: amount }) => {
         const list = m.get(t) || [];
         if (!list.some((x) => x.amount === amount)) list.push({ date: f.date, amount, file: f.id, filename: f.filename });
         m.set(t, list);
