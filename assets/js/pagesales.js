@@ -50,7 +50,7 @@
     return null;
   };
   const NEED = ['tracking', 'cod', 'charge'];
-  const PAY_COLS = { tracking: ['trackingno', 'trackingnumber', 'เลขพัสดุ'], amount: ['amount', 'ยอดเงิน'], page: ['facebookpage', 'page'] };
+  const PAY_COLS = { tracking: ['trackingno', 'trackingnumber', 'เลขพัสดุ'], amount: ['amount', 'ยอดเงิน'], page: ['facebookpage', 'page'], consignee: ['recipientname', 'consignee', 'ชื่อผู้รับ'] };
   const PAY_SUM = { count: ['totalorder'], cod: ['codamount'], deduct: ['deduct'], total: ['totalamount'] };
   P.looksLike = (wb) => !!(findTable(wb, COLS, NEED) || findTable(wb, PAY_COLS, ['tracking', 'amount']));
 
@@ -102,7 +102,7 @@
     const fp = (await I.fingerprint({ headers: [], headerIdx: -1, rows: lines })) || U.hash(lines.join('\n'));
     return { kind: 'parcels', recs, skipped, repeated, date, stamp, fp, fileId: 'pf_' + fp, name: P.cleanName(file.name), check: P.check(wb, recs) };
   };
-  /* ไฟล์เงินเข้า: เก็บแค่ เลขพัสดุ + ยอด (ไม่เก็บชื่อผู้รับ เลขบัญชีธนาคาร) */
+  /* ไฟล์เงินเข้า: เก็บแค่ [เลขพัสดุ, ยอด, เพจ, รหัสสินค้าท้ายชื่อ] (ไม่เก็บชื่อผู้รับ เลขบัญชีธนาคาร) */
   async function readPay(file, wb, { rows, m }) {
     const pays = [];
     let skipped = 0;
@@ -110,10 +110,11 @@
       const tracking = String(r[m.tracking] == null ? '' : r[m.tracking]).trim().toUpperCase();
       const amount = U.parseNumber(r[m.amount]);
       if (!/^[A-Z0-9-]{6,40}$/.test(tracking) || !/\d/.test(tracking) || amount == null) { if (r.some((c) => c !== '')) skipped++; return; }
-      pays.push([tracking, U.round2(amount)]);
+      const cell = (k) => (m[k] == null || r[m[k]] == null ? '' : String(r[m[k]]).trim());
+      pays.push([tracking, U.round2(amount), cell('page'), P.codeOf(cell('consignee'))]);
     });
     const { date, stamp } = P.stampOf(file.name);
-    const lines = pays.map((x) => x.join('|')).sort();
+    const lines = pays.map((x) => x.slice(0, 2).join('|')).sort(); // ลายนิ้วมือจากเลขพัสดุ + ยอด → ไฟล์เดิมได้รหัสเดิมเสมอ
     const fp = (await I.fingerprint({ headers: ['pay'], headerIdx: -1, rows: lines })) || U.hash('pay' + lines.join('\n'));
     const s = findTable(wb, PAY_SUM, ['count', 'cod', 'total']);
     const sr = s && s.rows[0];

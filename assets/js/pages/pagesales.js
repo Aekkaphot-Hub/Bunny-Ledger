@@ -322,7 +322,8 @@
     const files = A.db.all('pageFiles').filter((f) => f.kind === 'pay').sort((a, b) => (b.date || '').localeCompare(a.date || '') || (b.stamp || '').localeCompare(a.stamp || ''));
     const have = new Set(A.db.all('pageSales').map((r) => r.tracking));
     const rows = files.map((f) => { const ps = f.pays || []; const miss = ps.filter(([t]) => !have.has(t)); return { f, count: ps.length, miss, matched: ps.length - miss.length }; });
-    const missing = rows.flatMap((x) => x.miss.map(([t, a]) => ({ t, a, f: x.f })));
+    const missing = rows.flatMap((x) => x.miss.map(([t, a, page, code]) => ({ t, a, page, code, f: x.f })));
+    const old = missing.some((x) => x.page == null); // ไฟล์ที่นำเข้าก่อนมีช่องเพจ/รหัส
     const wait = P.all().filter((r) => P.payState(r) === 'wait');
     body.innerHTML = files.length ? `
       <div class="card">
@@ -340,7 +341,8 @@
       ${missing.length ? `<div class="card">
         <div class="card-head"><h3>${A.icon('alert')} เงินเข้าแล้ว แต่ยังไม่มีพัสดุในโปรแกรม (${U.num(missing.length)})</h3></div>
         <div class="notice warn" style="margin-bottom:10px">${A.icon('info')}<div>นำเข้าไฟล์พัสดุของเลขเหล่านี้ แล้วจะจับคู่ให้เอง</div></div>
-        ${ui.table([{ h: 'เลขพัสดุ', v: (x) => U.esc(x.t) }, { h: 'ยอดเงินเข้า', cls: 'num', v: (x) => U.money(x.a) }, { h: 'วันที่เงินเข้า', v: (x) => U.thDate(x.f.date) }], missing)}
+        ${old ? `<div class="notice mt-s" style="margin-bottom:10px">${A.icon('info')}<div>บางรายการยังไม่มีเพจและรหัส เพราะนำเข้าก่อนอัปเดตนี้ — นำเข้าไฟล์เงินเข้าเดิมอีกครั้งแล้วกด "บันทึกซ้ำ" (ยอดไม่นับเพิ่ม)</div></div>` : ''}
+        ${ui.table([{ h: 'เลขพัสดุ', v: (x) => U.esc(x.t) }, { h: 'เพจ', cls: 'ell', v: (x) => U.esc(x.page || '–') }, { h: 'รหัส', v: (x) => `<b>${U.esc(x.code || '–')}</b>` }, { h: 'ยอดเงินเข้า', cls: 'num', v: (x) => U.money(x.a) }, { h: 'วันที่เงินเข้า', v: (x) => U.thDate(x.f.date) }], missing)}
       </div>` : ''}
       <div class="card">
         <div class="card-head"><h3>${A.icon('clock')} COD ที่ยังไม่เข้า (${U.num(wait.length)})</h3><span class="sub">รวม ${U.money(U.sum(wait, (r) => r.cod))}</span></div>
