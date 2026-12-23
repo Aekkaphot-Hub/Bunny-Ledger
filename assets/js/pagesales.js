@@ -51,7 +51,8 @@
     return null;
   };
   const NEED = ['tracking', 'cod', 'charge'];
-  const PAY_COLS = { tracking: ['trackingno', 'trackingnumber', 'เลขพัสดุ'], amount: ['amount', 'ยอดเงิน'], page: ['facebookpage', 'page'], consignee: ['recipientname', 'consignee', 'ชื่อผู้รับ'] };
+  // ไฟล์เงินเข้าบางรอบใช้หัว "Total Amount" แทน "Amount" (ยอดที่โอนของแต่ละพัสดุ)
+  const PAY_COLS = { tracking: ['trackingno', 'trackingnumber', 'เลขพัสดุ'], amount: ['amount', 'totalamount', 'ยอดเงิน'], page: ['facebookpage', 'page'], consignee: ['recipientname', 'consignee', 'ชื่อผู้รับ'] };
   const PAY_SUM = { count: ['totalorder'], cod: ['codamount'], deduct: ['deduct'], total: ['totalamount'] };
   P.looksLike = (wb) => !!(findTable(wb, COLS, NEED) || findTable(wb, PAY_COLS, ['tracking', 'amount']));
 
@@ -82,7 +83,7 @@
     if (!t) {
       const p = findTable(wb, PAY_COLS, ['tracking', 'amount']);
       if (p) return readPay(file, wb, p);
-      throw new Error('ไม่ใช่ไฟล์ของเพจ (ไฟล์พัสดุต้องมี Tracking No., COD Amount, Total Charge • ไฟล์เงินเข้าต้องมี Tracking No. และ Amount)');
+      throw new Error('ไม่ใช่ไฟล์ของเพจ (ไฟล์พัสดุต้องมี Tracking No., COD Amount, Total Charge • ไฟล์เงินเข้าต้องมี Tracking No. และ Amount หรือ Total Amount)');
     }
     const { rows, m } = t;
     const num = (r, k) => (m[k] == null ? 0 : U.round2(U.parseNumber(r[m[k]]) || 0));
